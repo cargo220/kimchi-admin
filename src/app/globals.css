@@ -1,26 +1,175 @@
 @import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
+@custom-variant dark (&:is(.dark *));
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-sans: var(--font-plex), system-ui, sans-serif;
+  --font-mono: ui-monospace, monospace;
+  --font-heading: var(--font-plex), system-ui, sans-serif;
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-chart-5: var(--chart-5);
+  --color-chart-4: var(--chart-4);
+  --color-chart-3: var(--chart-3);
+  --color-chart-2: var(--chart-2);
+  --color-chart-1: var(--chart-1);
+  --color-ripe: var(--ripe);
+  --color-ripe-bg: var(--ripe-bg);
+  --color-under: var(--under);
+  --color-under-bg: var(--under-bg);
+  --color-over: var(--over);
+  --color-over-bg: var(--over-bg);
+  --color-under-solid: var(--under-solid);
+  --color-ripe-solid: var(--ripe-solid);
+  --color-over-solid: var(--over-solid);
+  --color-warn: var(--warn);
+  --color-warn-bg: var(--warn-bg);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+/*
+  색 체계 (frontend-design 계획, 2026-11-26)
+  - 숙성 상태 색은 브로모크레졸 그린 pH 지시약에서 가져왔습니다. 이 지시약은 pH 5.4 위에서 파랑, 3.8 아래에서 노랑이고,
+    김치가 익어 가는 pH 5.8 → 4.0 구간과 거의 겹칩니다. 덜 익음 = 파랑, 적숙 = 초록, 과숙 위험 = 황록.
+    같은 황록을 '주의'(warn)에도 씁니다. 색은 이 한 곳에만 힘을 주고 나머지는 차가운 회청색으로 조용하게 둡니다.
+  - 바탕은 냉장실 같은 회청색, 글자는 짙은 남색 잉크. 회색 = 신호 없음, 빨강 = 삭제·실제 고장에만.
+*/
+:root {
+  --radius: 0.4rem;
+  --background: #eef2f4; /* 냉장실 */
+  --foreground: #13222e; /* 심해 잉크 */
+  --card: #f7f9fa;
+  --card-foreground: #13222e;
+  --popover: #fbfcfd;
+  --popover-foreground: #13222e;
+  --primary: #13222e;
+  --primary-foreground: #f7f9fa;
+  --secondary: #e2e8ec;
+  --secondary-foreground: #13222e;
+  --muted: #e5ebee;
+  --muted-foreground: #5b6b76; /* 스테인리스 */
+  --accent: #dde5e9;
+  --accent-foreground: #13222e;
+  --destructive: #b4362b;
+  --border: #d2dbe0;
+  --input: #c6d0d6;
+  --ring: #6e8798;
+  --chart-1: #1f3a4d;
+  --chart-2: #6e8798;
+  --chart-3: #7a5fa3;
+  --chart-4: #9a6b4f;
+  --chart-5: #a3b1ba;
+  /* pH 지시약: 글자색 / 옅은 바탕 / 막대·점 */
+  --under: #245a97;
+  --under-bg: #dce6f2;
+  --under-solid: #2f6db5;
+  --ripe: #17684f;
+  --ripe-bg: #d5ece3;
+  --ripe-solid: #2e9a78;
+  --over: #6f6110;
+  --over-bg: #efe9c4;
+  --over-solid: #c8b22e;
+  --warn: var(--over);
+  --warn-bg: var(--over-bg);
+  --sidebar: #e3e9ec;
+  --sidebar-foreground: #13222e;
+  --sidebar-primary: #13222e;
+  --sidebar-primary-foreground: #f7f9fa;
+  --sidebar-accent: #d3dde2;
+  --sidebar-accent-foreground: #13222e;
+  --sidebar-border: #d2dbe0;
+  --sidebar-ring: #6e8798;
+}
+
+.dark {
+  --background: #0e1820;
+  --foreground: #e4ecf0;
+  --card: #15212a;
+  --card-foreground: #e4ecf0;
+  --popover: #18252f;
+  --popover-foreground: #e4ecf0;
+  --primary: #e4ecf0;
+  --primary-foreground: #0e1820;
+  --secondary: #1e2c37;
+  --secondary-foreground: #e4ecf0;
+  --muted: #1b2832;
+  --muted-foreground: #93a4af;
+  --accent: #213240;
+  --accent-foreground: #e4ecf0;
+  --destructive: #e26d60;
+  --border: rgb(228 236 240 / 10%);
+  --input: rgb(228 236 240 / 16%);
+  --ring: #6e8798;
+  --chart-1: #9cc0d8;
+  --chart-2: #6e8798;
+  --chart-3: #a991cf;
+  --chart-4: #c79a7d;
+  --chart-5: #5e6e79;
+  --under: #8db6e8;
+  --under-bg: rgb(47 109 181 / 24%);
+  --under-solid: #5b92d6;
+  --ripe: #6fd1ae;
+  --ripe-bg: rgb(46 154 120 / 24%);
+  --ripe-solid: #3db58d;
+  --over: #e3d46e;
+  --over-bg: rgb(200 178 46 / 22%);
+  --over-solid: #d4be3c;
+  --warn: var(--over);
+  --warn-bg: var(--over-bg);
+  --sidebar: #0b141b;
+  --sidebar-foreground: #e4ecf0;
+  --sidebar-primary: #e4ecf0;
+  --sidebar-primary-foreground: #0b141b;
+  --sidebar-accent: #1a2833;
+  --sidebar-accent-foreground: #e4ecf0;
+  --sidebar-border: rgb(228 236 240 / 8%);
+  --sidebar-ring: #6e8798;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
   }
-}
-
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  body {
+    @apply bg-background text-foreground;
+  }
+  button:not(:disabled), [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+  html {
+    @apply font-sans;
+    font-feature-settings: "tnum" 1;
+  }
 }
