@@ -1,15 +1,21 @@
 // 우리 장치 목록(devices.externalId) ↔ 센서 데이터베이스(sensor_id) 연결
-import { and, eq, inArray, isNotNull } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, or } from "drizzle-orm";
 import { db } from "../db/connection";
 import { devices, lots } from "../db/schema";
 import { bucketsBySensor, influxEnabled, latestBySensor, type SensorLatest } from "./influx";
 
 const DAY = 86_400_000;
 
+// lotId를 주면 그 로트의 센서만. 로트가 컨테이너에 있으면 그 컨테이너에 단 센서 전체를 돌려줍니다.
 export function liveSensorDevices(lotId?: string) {
   if (!influxEnabled()) return [];
+  let where = undefined;
+  if (lotId) {
+    const lot = db.select({ containerId: lots.containerId }).from(lots).where(eq(lots.id, lotId)).get();
+    where = lot?.containerId ? eq(devices.containerId, lot.containerId) : eq(devices.lotId, lotId);
+  }
   return db.select().from(devices)
-    .where(and(eq(devices.kind, "sensor"), isNotNull(devices.externalId), lotId ? eq(devices.lotId, lotId) : undefined))
+    .where(and(eq(devices.kind, "sensor"), isNotNull(devices.externalId), where))
     .all();
 }
 
@@ -17,6 +23,7 @@ export type LiveSensor = Omit<SensorLatest, "sensorId"> & {
   deviceId: string;
   name: string;
   lotId: string | null;
+  containerId: string | null;
   externalId: string;
 };
 export type LiveRow = { t: number } & Record<string, number>;
@@ -44,7 +51,7 @@ export async function liveSnapshot(lotId?: string, minutes = 30): Promise<LiveSn
   const now = Date.now();
   const list = liveSensorDevices(lotId);
   const blank = list.map((d) => ({
-    deviceId: d.id, name: d.name, lotId: d.lotId, externalId: d.externalId!,
+    deviceId: d.id, name: d.name, lotId: d.lotId, containerId: d.containerId, externalId: d.externalId!,
     status: null, statusAt: null, error: null, gpio: null, pin: null, tempC: null, humidity: null, measuredAt: null,
   }));
   if (!list.length) return { ok: true, serverTime: now, sensors: [], temp: [], humidity: [] };
@@ -79,8 +86,10 @@ export type LiveReading = { deviceId: string; lotId: string; recordedAt: Date; t
 export async function liveHourlyReadings(): Promise<{ ok: boolean; error?: string; rows: LiveReading[] }> {
   const list = liveSensorDevices().filter((d) => d.lotId);
   if (!list.length) return { ok: true, rows: [] };
+  // 센서가 단 컨테이너의 로트 중 가장 먼저 담근 날부터 읽습니다.
+  const containerIds = [...new Set(list.map((d) => d.containerId).filter((c): c is string => !!c))];
   const lotRows = db.select({ id: lots.id, brinedAt: lots.brinedAt }).from(lots)
-    .where(inArray(lots.id, [...new Set(list.map((d) => d.lotId!))])).all();
+    .where(or(inArray(lots.id, [...new Set(list.map((d) => d.lotId!))]), containerIds.length ? inArray(lots.containerId, containerIds) : undefined)).all();
   const since = Math.max(Date.now() - 60 * DAY, Math.min(...lotRows.map((l) => l.brinedAt.getTime())));
   const byExt = new Map(list.map((d) => [d.externalId!, d]));
   try {

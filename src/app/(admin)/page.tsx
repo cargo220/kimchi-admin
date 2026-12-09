@@ -25,12 +25,14 @@ export default async function DashboardPage() {
   const now = requestTime();
   const rows = await getLotRows();
   const active = rows.filter((r) => r.stage !== "done");
-  const inTransit = active.filter((r) => r.shippedAt);
   const openAlerts = getAlerts().filter((a) => a.status === "open");
   // 센서는 라즈베리파이를 거쳐 들어오므로, 끊김은 센서를 뺀 장치 기준으로 셉니다.
   const offline = getDevices().filter((d) => d.kind !== "sensor" && (d.lotId || d.kind !== "gateway") && deviceHealth(d.lastSeenAt) === "offline");
   const atRisk = active.filter((r) => r.estimate.status !== "ripe");
-  const temps = await recentTemperatures(inTransit.map((r) => r.id));
+  // 온도 그래프는 컨테이너별 (같은 컨테이너 로트는 온도가 같음)
+  const containerIds = [...new Set(active.map((r) => r.containerId).filter((c): c is string => !!c))].sort((a, b) => a.localeCompare(b, "ko", { numeric: true }));
+  const temps = await recentTemperatures(containerIds);
+  const routeOf = new Map(active.map((r) => [r.containerId, r.route]));
   const { source } = await sensorReadings();
   const live = liveSensorDevices().length ? await liveSnapshot() : null;
   const lotIndex = new Map(rows.map((r) => [r.id, r]));
@@ -90,7 +92,7 @@ export default async function DashboardPage() {
       <section>
         <SectionHeader title="최근 48시간 온도" />
         <div className="pt-4">
-          <TemperatureChart data={temps} series={inTransit.map((r) => ({ key: r.id, label: `${r.id} ${r.route.name}` }))} limit={8} />
+          <TemperatureChart data={temps} series={containerIds.map((id) => ({ key: id, label: `컨테이너 ${id} ${routeOf.get(id)?.name ?? ""}` }))} limit={8} />
         </div>
       </section>
     </div>

@@ -140,7 +140,8 @@ export function LiveSensors({
                   <p className="truncate text-sm font-medium">{s.name}</p>
                   <p className="truncate text-xs text-muted-foreground">
                     {s.externalId}
-                    {showLot && s.lotId && <Link href={`/lots/${s.lotId}`} className="ml-2 hover:underline">{s.lotId}</Link>}
+                    {showLot && s.containerId && <Link href={`/containers#c${s.containerId}`} className="ml-2 hover:underline">컨테이너 {s.containerId}</Link>}
+                    {showLot && !s.containerId && s.lotId && <Link href={`/lots/${s.lotId}`} className="ml-2 hover:underline">{s.lotId}</Link>}
                     <span className="ml-2">{s.measuredAt ? `측정 ${ago(s.measuredAt, now)}` : ""}</span>
                   </p>
                 </div>
@@ -196,7 +197,8 @@ export function LiveSensors({
                     <p className="truncate text-xs text-muted-foreground">
                       {s.externalId}
                       {s.gpio && <span className="ml-2">GPIO {s.gpio} (핀 {s.pin})</span>}
-                      {showLot && s.lotId && <Link href={`/lots/${s.lotId}`} className="ml-2 hover:underline">{s.lotId}</Link>}
+                      {showLot && s.containerId && <Link href={`/containers#c${s.containerId}`} className="ml-2 hover:underline">컨테이너 {s.containerId}</Link>}
+                      {showLot && !s.containerId && s.lotId && <Link href={`/lots/${s.lotId}`} className="ml-2 hover:underline">{s.lotId}</Link>}
                     </p>
                   </div>
                   <span className={cn("inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium", TONE[state.tone])}>

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft, Radio, Ship, FlaskConical } from "lucide-react";
-import { getLotDetail, sensorReadings } from "@/lib/queries";
+import { getContainerViews, getLotDetail, sensorReadings } from "@/lib/queries";
 import { liveSensorDevices, liveSnapshot } from "@/lib/sensors/live";
 import { LiveSensors } from "@/components/live-sensors";
 import { SensorSourceNotice } from "@/components/sensor-source-notice";
@@ -10,8 +10,12 @@ import { phCurve, type TempSpan } from "@/lib/ripening";
 import {
   fmtAgo, fmtDate, fmtDateTime, fmtPh, requestTime, MODE_LABEL, ALERT_KIND_LABEL, DECISION_LABEL, DEVICE_KIND_LABEL,
 } from "@/lib/format";
-import { PageHeader, RipenessBadge, LotStatusBadge, HealthBadge, deviceHealth, Stat, StatGrid } from "@/components/status";
+import { PageHeader, RipenessBadge, LotStatusBadge, HealthBadge, SectionHeader, deviceHealth, Stat, StatGrid } from "@/components/status";
 import { PhChart, TemperatureChart } from "@/components/charts";
+import { ContainerGrid } from "@/components/container-grid";
+import { AskPanel } from "@/components/ask-panel";
+import { aiReady, listQuestions } from "@/lib/ai-questions";
+import { isAdmin, requireSession } from "@/lib/auth";
 import { LotActions } from "./lot-actions";
 import { cn } from "@/lib/utils";
 
@@ -27,6 +31,9 @@ export default async function LotDetailPage({ params }: PageProps<"/lots/[id]">)
   const brined = lot.brinedAt.getTime();
   const { source } = await sensorReadings();
   const live = liveSensorDevices(lot.id).length ? await liveSnapshot(lot.id) : null;
+  const container = lot.containerId ? (await getContainerViews()).find((v) => v.id === lot.containerId) ?? null : null;
+  const session = await requireSession();
+  const ai = await aiReady();
 
   // pH 곡선: 계획(지연 없음) vs 예측(실제 온도 + 지연)
   const planned = phCurve([{ days: (lot.plannedShipAt.getTime() - brined) / DAY, tempC: lot.factoryTempC }, ...route.segments]);
@@ -69,7 +76,7 @@ export default async function LotDetailPage({ params }: PageProps<"/lots/[id]">)
       </Link>
       <PageHeader
         title={`${lot.id} ${route.name} ${MODE_LABEL[route.mode]}`}
-        description={`${lot.boxes}상자, 담금 ${fmtDate(lot.brinedAt)}, 출하 ${fmtDate(lot.shippedAt ?? lot.plannedShipAt)}${lot.shippedAt ? "" : " 예정"}, 지금 ${estimate.currentLabel}`}
+        description={`${lot.containerId ? `컨테이너 ${lot.containerId} ${lot.slot}번 칸, ` : ""}담금 ${fmtDate(lot.brinedAt)}, 출하 ${fmtDate(lot.shippedAt ?? lot.plannedShipAt)}${lot.shippedAt ? "" : " 예정"}, 지금 ${estimate.currentLabel}`}
         actions={<LotStatusBadge status={lot.status} />}
       />
 
@@ -89,7 +96,26 @@ export default async function LotDetailPage({ params }: PageProps<"/lots/[id]">)
       </StatGrid>
 
       <SensorSourceNotice source={source} />
-      {live && <LiveSensors lotId={lot.id} title="실시간 센서" initial={live} />}
+      {live && <LiveSensors lotId={lot.id} title={lot.containerId ? `컨테이너 ${lot.containerId} 실시간 센서` : "실시간 센서"} initial={live} />}
+
+      <section className="space-y-4">
+        <SectionHeader title="이 로트에 대해 질문" description="이 로트와 같은 컨테이너의 데이터를 함께 보내서 AI에게 물어봐요." />
+        <AskPanel
+          compact
+          fixedLotId={lot.id}
+          initial={listQuestions({ lotId: lot.id, limit: 10 })}
+          userId={session.user.id}
+          isAdmin={isAdmin(session)}
+          ai={{ engine: ai.engine, think: ai.think, ready: ai.ready }}
+        />
+      </section>
+
+      {container && (
+        <section className="space-y-4">
+          <SectionHeader title={container.name} description="같은 컨테이너에 실린 로트예요. 테두리가 진한 칸이 지금 보고 있는 로트예요." />
+          <ContainerGrid view={container} highlightId={lot.id} />
+        </section>
+      )}
 
       {/* 운송 진행 막대 */}
       <section>

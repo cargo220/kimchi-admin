@@ -7,6 +7,7 @@ import { authClient } from "@/lib/auth-client";
 import { BRAND } from "@/lib/brand";
 import { BrandMark } from "@/components/brand-mark";
 import { NAV } from "@/components/nav";
+import { useIsPhone } from "@/hooks/use-phone";
 import {
   Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupContent, SidebarGroupLabel,
   SidebarHeader, SidebarMenu, SidebarMenuBadge, SidebarMenuButton, SidebarMenuItem, SidebarRail,
@@ -27,8 +28,12 @@ export function AppSidebar({ user, openAlerts }: { user: { name: string; loginId
   const pathname = usePathname();
   const router = useRouter();
   const isActive = (href: string) => (href === "/" ? pathname === "/" : pathname.startsWith(href));
-  // 계정 관리처럼 관리자만 쓰는 메뉴는 사용자 계정에서 숨깁니다.
-  const groups = NAV.map((g) => ({ ...g, items: g.items.filter((i) => user.isAdmin || !("adminOnly" in i && i.adminOnly)) })).filter((g) => g.items.length);
+  const phone = useIsPhone();
+  // 계정 관리처럼 관리자만 쓰는 메뉴는 사용자 계정에서, 상자 스캔처럼 휴대폰용 메뉴는 PC에서 숨깁니다.
+  const groups = NAV.map((g) => ({
+    ...g,
+    items: g.items.filter((i) => (user.isAdmin || !("adminOnly" in i && i.adminOnly)) && (phone || !("phoneOnly" in i && i.phoneOnly))),
+  })).filter((g) => g.items.length);
 
   async function signOut() {
     await authClient.signOut();

@@ -7,6 +7,8 @@ export const dynamic = "force-dynamic";
 export default async function LotsPage() {
   const rows: LotTableRow[] = (await getLotRows()).map((r) => ({
     id: r.id,
+    containerId: r.containerId,
+    slot: r.slot,
     destination: r.route.name,
     mode: r.route.mode,
     stage: r.stage,

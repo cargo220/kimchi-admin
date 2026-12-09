@@ -11,7 +11,10 @@ mkdirSync(dir, { recursive: true });
 
 const globalForDb = globalThis as unknown as { sqlite?: Database.Database };
 
-export const sqlite = globalForDb.sqlite ?? new Database(path.join(dir, "kimchi.db"));
+// KIMCHI_DB 로 다른 파일(예: 시험용 복사본 data/kimchi-next.db)을 쓸 수 있습니다. 기본은 data/kimchi.db
+export const DB_FILE = process.env.KIMCHI_DB ? path.resolve(process.env.KIMCHI_DB) : path.join(dir, "kimchi.db");
+const file = DB_FILE;
+export const sqlite = globalForDb.sqlite ?? new Database(file);
 sqlite.pragma("journal_mode = WAL");
 sqlite.pragma("foreign_keys = ON");
 if (process.env.NODE_ENV !== "production") globalForDb.sqlite = sqlite;

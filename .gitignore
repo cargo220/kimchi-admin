@@ -42,3 +42,7 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 data/
+
+# AI 질문 파이썬 환경 (키는 ai_worker/.env, 위의 .env* 규칙으로 제외)
+/ai_worker/.venv/
+__pycache__/

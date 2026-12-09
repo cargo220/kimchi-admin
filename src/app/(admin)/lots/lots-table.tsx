@@ -18,6 +18,8 @@ import { cn } from "@/lib/utils";
 
 export type LotTableRow = {
   id: string;
+  containerId: string | null;
+  slot: number | null;
   destination: string;
   mode: Route["mode"];
   stage: Lot["stage"];
@@ -80,7 +82,12 @@ export function LotsTable({ rows }: { rows: LotTableRow[] }) {
     () => col.columns([
       col.accessor("id", {
         header: ({ column }) => <SortHeader label="로트" onClick={() => column.toggleSorting()} />,
-        cell: (c) => <span className="font-medium">{c.getValue()}</span>,
+        sortFn: "alphanumeric", // 1-2 다음에 1-10
+        cell: (c) => <span className="font-medium tabular-nums">{c.getValue()}</span>,
+      }),
+      col.accessor("containerId", {
+        header: "위치",
+        cell: (c) => (c.getValue() ? `컨테이너 ${c.getValue()} ${c.row.original.slot}번 칸` : "—"),
       }),
       col.accessor("destination", {
         header: "목적지",

@@ -13,5 +13,6 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!login|api|_next/static|_next/image|favicon.ico).*)"],
+  // zxing: 상자 스캔의 QR 인식 파일(공개 라이브러리)이라 로그인 확인 없이 내려줌
+  matcher: ["/((?!login|api|zxing|_next/static|_next/image|favicon.ico).*)"],
 };

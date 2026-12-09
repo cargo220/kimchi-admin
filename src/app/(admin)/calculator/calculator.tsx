@@ -28,13 +28,16 @@ const schema = z.object({
   landRiseC: num(0, 20),
   delayDays: num(0, 60),
   brinedAt: z.string(),
-  boxes: num(1, 10000),
+  containerId: z.string(),
+  slot: z.number(),
 });
 type FormValues = z.infer<typeof schema>;
 
 const today = () => new Date(Date.now() + 9 * 3_600_000).toISOString().slice(0, 10);
 
-export function Calculator({ routes }: { routes: Route[] }) {
+export type ContainerChoice = { id: string; name: string; routeId: string; freeSlots: number[] };
+
+export function Calculator({ routes, containers }: { routes: Route[]; containers: ContainerChoice[] }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const first = routes.find((r) => r.id === "la-sea") ?? routes[0];
@@ -43,7 +46,9 @@ export function Calculator({ routes }: { routes: Route[] }) {
     mode: "onChange",
     defaultValues: {
       routeId: first.id, targetPh: 4.4, factoryTempC: 5, segments: first.segments,
-      landRiseC: 3.5, delayDays: 6, brinedAt: today(), boxes: 100,
+      landRiseC: 3.5, delayDays: 6, brinedAt: today(),
+      containerId: containers.find((c) => c.freeSlots.length)?.id ?? containers[0]?.id ?? "",
+      slot: containers.find((c) => c.freeSlots.length)?.freeSlots[0] ?? 0,
     },
   });
   const { fields, replace } = useFieldArray({ control: form.control, name: "segments" });
@@ -79,7 +84,7 @@ export function Calculator({ routes }: { routes: Route[] }) {
   function register() {
     if (!result || result.plan.tooLate) return;
     start(async () => {
-      const res = await createLot({ routeId: v.routeId, targetPh: v.targetPh, factoryTempC: v.factoryTempC, brinedAt: v.brinedAt, boxes: v.boxes });
+      const res = await createLot({ routeId: v.routeId, targetPh: v.targetPh, factoryTempC: v.factoryTempC, brinedAt: v.brinedAt, containerId: v.containerId, slot: v.slot });
       if (res.ok && res.id) {
         toast.success(`${res.id} 로트를 등록했어요.`);
         router.push(`/lots/${res.id}`);
@@ -88,6 +93,18 @@ export function Calculator({ routes }: { routes: Route[] }) {
   }
 
   const edited = JSON.stringify(v.segments) !== JSON.stringify(routes.find((r) => r.id === v.routeId)?.segments);
+  // 등록할 컨테이너: 같은 배를 타므로 목적지가 같아야 하고, 빈 칸이 있어야 합니다.
+  const box = containers.find((c) => c.id === v.containerId);
+  const boxRoute = routes.find((r) => r.id === box?.routeId);
+  const placeProblem = !box
+    ? "컨테이너가 없어요."
+    : box.freeSlots.length === 0
+      ? `${box.name}에는 빈 칸이 없어요.`
+      : box.routeId !== v.routeId
+        ? `${box.name}는 ${boxRoute?.name ?? "다른 목적지"}로 가요. 목적지를 맞추거나 다른 컨테이너를 고르세요.`
+        : !box.freeSlots.includes(v.slot)
+          ? "빈 칸을 고르세요."
+          : null;
 
   return (
     <div className="grid items-start gap-10 xl:grid-cols-[minmax(0,420px)_minmax(0,1fr)]">
@@ -159,12 +176,32 @@ export function Calculator({ routes }: { routes: Route[] }) {
               <Input id="brinedAt" type="date" {...form.register("brinedAt")} />
             </Field>
             <Field>
-              <FieldLabel htmlFor="boxes">상자 수</FieldLabel>
-              <Input id="boxes" type="number" step="1" {...form.register("boxes", { valueAsNumber: true })} />
+              <FieldLabel>컨테이너와 칸</FieldLabel>
+              <div className="grid grid-cols-2 gap-2">
+                <Select
+                  value={v.containerId}
+                  onValueChange={(id) => {
+                    form.setValue("containerId", id);
+                    form.setValue("slot", containers.find((c) => c.id === id)?.freeSlots[0] ?? 0);
+                  }}
+                >
+                  <SelectTrigger className="w-full" aria-label="컨테이너"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {containers.map((c) => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+                <Select value={String(v.slot)} onValueChange={(s) => form.setValue("slot", Number(s))} disabled={!box?.freeSlots.length}>
+                  <SelectTrigger className="w-full" aria-label="칸"><SelectValue placeholder="빈 칸 없음" /></SelectTrigger>
+                  <SelectContent>
+                    {box?.freeSlots.map((s) => <SelectItem key={s} value={String(s)}>{s}번 칸 ({box.id}-{s})</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </div>
             </Field>
           </div>
+          {placeProblem && <p className="text-xs text-warn">{placeProblem}</p>}
           {edited && <p className="text-xs text-muted-foreground">로트 등록은 경로의 기본 구간으로 저장돼요. 바꾼 구간 값은 계산에만 쓰여요.</p>}
-          <Button className="w-full" onClick={register} disabled={!result || result.plan.tooLate || pending}>
+          <Button className="w-full" onClick={register} disabled={!result || result.plan.tooLate || pending || !!placeProblem}>
             {pending ? "등록 중…" : "이 조건으로 로트 등록"}
           </Button>
         </div>

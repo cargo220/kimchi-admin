@@ -1,19 +1,23 @@
 import "server-only";
 import { cache } from "react";
-import { and, asc, count, desc, eq } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray } from "drizzle-orm";
 import { db } from "./db/client";
 import { liveHourlyReadings } from "./sensors/live";
 import { influxEnabled } from "./sensors/influx";
 import {
-  alerts, devices, lots, phSamples, rfidScans, routes, shipPositions, temperatureReadings,
-  type Lot, type Route,
+  alerts, containers, devices, lots, phSamples, rfidScans, routes, shipPositions, temperatureReadings,
+  CONTAINER_SLOTS, type Container, type Lot, type Route,
 } from "./db/schema";
 import { estimateLot, DAY } from "./lot-estimate";
 
 export type LotRow = Lot & { route: Route; estimate: ReturnType<typeof estimateLot> };
 
-function delayDaysFor(lotId: string) {
-  const last = db.select().from(shipPositions).where(eq(shipPositions.lotId, lotId)).orderBy(desc(shipPositions.recordedAt)).limit(1).get();
+// 배 지연: 같은 컨테이너에 실린 로트는 같은 배를 타므로, 컨테이너 안 어느 로트에 기록돼 있어도 같이 씁니다.
+function delayDaysFor(lot: Pick<Lot, "id" | "containerId">) {
+  const ids = lot.containerId
+    ? db.select({ id: lots.id }).from(lots).where(eq(lots.containerId, lot.containerId)).all().map((r) => r.id)
+    : [lot.id];
+  const last = db.select().from(shipPositions).where(inArray(shipPositions.lotId, ids)).orderBy(desc(shipPositions.recordedAt)).limit(1).get();
   if (!last) return 0;
   return Math.max(0, (last.eta.getTime() - last.plannedEta.getTime()) / DAY);
 }
@@ -35,52 +39,85 @@ export const sensorReadings = cache(async () => {
   const live = await liveHourlyReadings();
   const liveKeys = new Set(live.rows.map((r) => `${r.deviceId}:${Math.floor(r.recordedAt.getTime() / HOUR)}`));
 
+  // 컨테이너에 단 센서 값은 그 컨테이너 로트 전체의 온도로 씁니다.
+  const containerOf = new Map(db.select({ id: devices.id, containerId: devices.containerId }).from(devices).all().map((d) => [d.id, d.containerId]));
   const byLot = new Map<string, SensorReading[]>();
-  const push = (lotId: string | null, r: SensorReading) => {
-    if (!lotId) return;
-    const list = byLot.get(lotId) ?? [];
+  const byContainer = new Map<string, SensorReading[]>();
+  const add = (map: Map<string, SensorReading[]>, key: string, r: SensorReading) => {
+    const list = map.get(key) ?? [];
     list.push(r);
-    byLot.set(lotId, list);
+    map.set(key, list);
+  };
+  const push = (lotId: string | null, r: SensorReading) => {
+    const containerId = containerOf.get(r.deviceId);
+    if (containerId) add(byContainer, containerId, r);
+    else if (lotId) add(byLot, lotId, r);
   };
   for (const r of stored) {
     if (liveKeys.has(`${r.deviceId}:${Math.floor(r.recordedAt.getTime() / HOUR)}`)) continue;
     push(r.lotId, { deviceId: r.deviceId, recordedAt: r.recordedAt, tempC: r.tempC, humidity: r.humidity });
   }
   for (const r of live.rows) push(r.lotId, { deviceId: r.deviceId, recordedAt: r.recordedAt, tempC: r.tempC, humidity: r.humidity });
-  if (live.rows.length) for (const list of byLot.values()) list.sort((a, b) => a.recordedAt.getTime() - b.recordedAt.getTime());
+  if (live.rows.length) {
+    for (const list of [...byLot.values(), ...byContainer.values()]) list.sort((a, b) => a.recordedAt.getTime() - b.recordedAt.getTime());
+  }
 
-  return { byLot, source: { enabled: influxEnabled(), ok: live.ok, error: live.error } };
+  const forLot = (lot: Pick<Lot, "id" | "containerId">) =>
+    (lot.containerId ? byContainer.get(lot.containerId) : undefined) ?? byLot.get(lot.id) ?? [];
+  return { byLot, byContainer, forLot, source: { enabled: influxEnabled(), ok: live.ok, error: live.error } };
 });
-
-async function readingsFor(lotId: string) {
-  return (await sensorReadings()).byLot.get(lotId) ?? [];
-}
 
 export function getRoutes() {
   return db.select().from(routes).all();
 }
 
+// 로트 순서: 컨테이너 번호 → 칸 번호 (1-1, 1-2 … 1-10, 2-1 …), 컨테이너 없는 로트는 뒤에 출하일 순
+export function compareLots(a: Pick<Lot, "containerId" | "slot" | "plannedShipAt">, b: Pick<Lot, "containerId" | "slot" | "plannedShipAt">) {
+  if (a.containerId && b.containerId) return a.containerId.localeCompare(b.containerId, "ko", { numeric: true }) || (a.slot ?? 0) - (b.slot ?? 0);
+  if (a.containerId || b.containerId) return a.containerId ? -1 : 1;
+  return b.plannedShipAt.getTime() - a.plannedShipAt.getTime();
+}
+
 export async function getLotRows(): Promise<LotRow[]> {
   const routeMap = new Map(getRoutes().map((r) => [r.id, r]));
-  const { byLot } = await sensorReadings();
+  const { forLot } = await sensorReadings();
   return db
     .select()
     .from(lots)
-    .orderBy(desc(lots.plannedShipAt))
     .all()
+    .sort(compareLots)
     .map((lot) => {
       const route = routeMap.get(lot.routeId)!;
-      const estimate = estimateLot(lot, route.segments, byLot.get(lot.id) ?? [], { delayDays: delayDaysFor(lot.id) });
+      const estimate = estimateLot(lot, route.segments, forLot(lot), { delayDays: delayDaysFor(lot) });
       return { ...lot, route, estimate };
     });
+}
+
+export type ContainerView = Container & { route: Route; slots: (LotRow | null)[] };
+
+// 컨테이너 화면용: 컨테이너마다 칸 1~10에 로트를 놓습니다 (빈 칸은 null).
+export async function getContainerViews(rows?: LotRow[]): Promise<ContainerView[]> {
+  const all = rows ?? (await getLotRows());
+  const routeMap = new Map(getRoutes().map((r) => [r.id, r]));
+  return db.select().from(containers).all()
+    .sort((a, b) => a.id.localeCompare(b.id, "ko", { numeric: true }))
+    .map((c) => ({
+      ...c,
+      route: routeMap.get(c.routeId)!,
+      slots: Array.from({ length: CONTAINER_SLOTS }, (_, i) => all.find((r) => r.containerId === c.id && r.slot === i + 1) ?? null),
+    }));
+}
+
+export function getContainers() {
+  return db.select().from(containers).all().sort((a, b) => a.id.localeCompare(b.id, "ko", { numeric: true }));
 }
 
 export async function getLotDetail(id: string) {
   const lot = db.select().from(lots).where(eq(lots.id, id)).get();
   if (!lot) return null;
   const route = db.select().from(routes).where(eq(routes.id, lot.routeId)).get()!;
-  const readings = await readingsFor(id);
-  const estimate = estimateLot(lot, route.segments, readings, { delayDays: delayDaysFor(id) });
+  const readings = (await sensorReadings()).forLot(lot);
+  const estimate = estimateLot(lot, route.segments, readings, { delayDays: delayDaysFor(lot) });
   return {
     lot,
     route,
@@ -90,7 +127,7 @@ export async function getLotDetail(id: string) {
     ship: db.select().from(shipPositions).where(eq(shipPositions.lotId, id)).orderBy(asc(shipPositions.recordedAt)).all(),
     samples: db.select().from(phSamples).where(eq(phSamples.lotId, id)).orderBy(asc(phSamples.measuredAt)).all(),
     alerts: db.select().from(alerts).where(eq(alerts.lotId, id)).orderBy(desc(alerts.createdAt)).all(),
-    devices: db.select().from(devices).where(eq(devices.lotId, id)).all(),
+    devices: db.select().from(devices).where(lot.containerId ? eq(devices.containerId, lot.containerId) : eq(devices.lotId, id)).all(),
   };
 }
 
@@ -106,13 +143,13 @@ export function getDevices() {
   return db.select().from(devices).orderBy(asc(devices.kind), asc(devices.id)).all();
 }
 
-// 대시보드용: 최근 48시간 로트별 평균 온도 (1시간 단위)
-export async function recentTemperatures(lotIds: string[], hours = 48) {
+// 대시보드용: 최근 48시간 컨테이너별 평균 온도 (1시간 단위). 열 이름 = 컨테이너 번호
+export async function recentTemperatures(containerIds: string[], hours = 48) {
   const since = Date.now() - hours * HOUR;
-  const { byLot } = await sensorReadings();
+  const { byContainer } = await sensorReadings();
   const byHour = new Map<number, Record<string, { sum: number; n: number }>>();
-  for (const lotId of lotIds) {
-    for (const r of byLot.get(lotId) ?? []) {
+  for (const lotId of containerIds) {
+    for (const r of byContainer.get(lotId) ?? []) {
       if (r.recordedAt.getTime() < since) continue;
       const h = Math.floor(r.recordedAt.getTime() / HOUR) * HOUR;
       const slot = byHour.get(h) ?? {};

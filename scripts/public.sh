@@ -9,7 +9,9 @@
 #   scripts/public.sh switch    공개 주소를 새 칸으로 돌림 (사용자 허가를 받은 뒤에만!)
 #                               이전 칸 서버는 되돌리기용으로 남겨 두고, 다음 build 때 끕니다.
 #   scripts/public.sh rollback  공개 주소를 이전 칸으로 되돌림 (이전 칸 서버가 켜져 있을 때)
+#   scripts/public.sh serve     쉬는 칸 서버만 다시 켬 (빌드는 그대로). 데이터베이스를 바꾼 뒤 쉬는 칸을 새로 읽게 할 때
 #   scripts/public.sh start     PC를 다시 켠 뒤, 공개 중인 칸 서버만 다시 켬
+#   KIMCHI_DB=다른.db scripts/public.sh build|serve  → 쉬는 칸을 시험용 데이터베이스로 띄움 (공개 칸은 그대로)
 #   공개를 아예 닫기: tailscale funnel reset
 set -e
 cd "$(dirname "$0")/.."
@@ -49,7 +51,12 @@ case "$1" in
     if [ -n "$(pid_on "$IP")" ]; then kill "$(pid_on "$IP")"; sleep 2; fi
     NEXT_DIST_DIR=".next-$IDLE" npx next build
     start_slot "$IDLE"
-    echo "칸 $IDLE 준비됨: http://localhost:$IP 에서 확인하세요. 공개 주소는 아직 칸 $LIVE 예요."
+    echo "칸 $IDLE 준비됨${KIMCHI_DB:+ (데이터베이스: $KIMCHI_DB)}: http://localhost:$IP 에서 확인하세요. 공개 주소는 아직 칸 $LIVE 예요."
+    ;;
+  serve)
+    if [ -n "$(pid_on "$IP")" ]; then kill "$(pid_on "$IP")"; sleep 2; fi
+    start_slot "$IDLE"
+    echo "칸 $IDLE 서버를 다시 켰어요${KIMCHI_DB:+ (데이터베이스: $KIMCHI_DB)}: http://localhost:$IP"
     ;;
   switch)
     [ "$(up "$IP")" = 200 ] || { echo "칸 $IDLE 서버가 응답하지 않아요. 먼저 scripts/public.sh build"; exit 1; }
