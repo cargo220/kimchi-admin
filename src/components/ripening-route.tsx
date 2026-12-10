@@ -3,6 +3,7 @@
 import Link from "next/link";
 import type { LotRow } from "@/lib/queries";
 import { PH0, RIPE_RANGE, type Ripeness } from "@/lib/ripening";
+import { windowProgress } from "@/lib/lot-estimate";
 import { fmtDate, fmtPh, MODE_LABEL } from "@/lib/format";
 import { RipenessBadge } from "@/components/status";
 import { cn } from "@/lib/utils";
@@ -39,12 +40,12 @@ export function PhLegend({ className }: { className?: string }) {
 // 운송 구간 막대: 구간 길이는 실제 일수에 비례, 지난 만큼 진하게, 지금 위치에 세로 눈금
 export function RouteTrack({ row, now }: { row: LotRow; now: number }) {
   const windows = row.estimate.windows;
+  const progress = windowProgress(windows, row.estimate.currentIndex, now);
   return (
     <div className="min-w-0">
       <div className="flex h-2 gap-[3px]">
-        {windows.map((w) => {
-          const done = clamp01((now - w.start) / (w.end - w.start));
-          const here = now >= w.start && now < w.end;
+        {windows.map((w, i) => {
+          const { done, here } = progress[i];
           return (
             <div
               key={w.start}
@@ -104,6 +105,7 @@ function ContainerBlock({ containerId, rows, now }: { containerId: string; rows:
           <Link href={`/containers#c${containerId}`} className="text-base font-semibold hover:underline">컨테이너 {containerId}</Link>
           <span className="text-sm text-muted-foreground">{first.route.name} {MODE_LABEL[first.route.mode]}</span>
           {first.estimate.delayDays > 0 && <span className="text-sm font-medium text-warn">지연 {Math.round(first.estimate.delayDays)}일</span>}
+          <Link href={`/map?c=${containerId}`} className="text-sm text-muted-foreground hover:text-foreground hover:underline">지도에서 보기</Link>
         </div>
         <div className="flex gap-4 text-xs text-muted-foreground tabular-nums">
           <span>로트 {rows.length}개</span>

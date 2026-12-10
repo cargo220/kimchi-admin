@@ -5,7 +5,7 @@ import { getContainerViews, getLotDetail, sensorReadings } from "@/lib/queries";
 import { liveSensorDevices, liveSnapshot } from "@/lib/sensors/live";
 import { LiveSensors } from "@/components/live-sensors";
 import { SensorSourceNotice } from "@/components/sensor-source-notice";
-import { hourlyAverages, DAY } from "@/lib/lot-estimate";
+import { hourlyAverages, windowProgress, DAY } from "@/lib/lot-estimate";
 import { phCurve, type TempSpan } from "@/lib/ripening";
 import {
   fmtAgo, fmtDate, fmtDateTime, fmtPh, requestTime, MODE_LABEL, ALERT_KIND_LABEL, DECISION_LABEL, DEVICE_KIND_LABEL,
@@ -24,10 +24,11 @@ const HOUR = 3_600_000;
 
 export default async function LotDetailPage({ params }: PageProps<"/lots/[id]">) {
   const { id } = await params;
-  const detail = await getLotDetail(decodeURIComponent(id));
+  const now = requestTime();
+  const detail = await getLotDetail(decodeURIComponent(id), now);
   if (!detail) notFound();
   const { lot, route, estimate, readings, scans, ship, samples, alerts, devices } = detail;
-  const now = requestTime();
+  const progress = windowProgress(estimate.windows, estimate.currentIndex, now);
   const brined = lot.brinedAt.getTime();
   const { source } = await sensorReadings();
   const live = liveSensorDevices(lot.id).length ? await liveSnapshot(lot.id) : null;
@@ -122,11 +123,11 @@ export default async function LotDetailPage({ params }: PageProps<"/lots/[id]">)
         <div className="border-b pb-3"><h2 className="text-lg font-semibold">운송 진행</h2></div>
         <div className="pt-4">
           <div className="flex h-10 overflow-hidden rounded-md border text-xs">
-            {estimate.windows.map((w) => {
+            {estimate.windows.map((w, i) => {
               const span = estimate.consumeAt.getTime() - brined;
               const width = ((w.end - w.start) / span) * 100;
-              const done = now >= w.end;
-              const current = now >= w.start && now < w.end;
+              const current = progress[i].here;
+              const done = !current && progress[i].done >= 1;
               return (
                 <div
                   key={w.label}
@@ -194,7 +195,10 @@ export default async function LotDetailPage({ params }: PageProps<"/lots/[id]">)
         </section>
 
         <section>
-          <div className="border-b pb-3"><h2 className="flex items-center gap-2 text-lg font-semibold"><Ship className="size-4" /> 선박과 pH 실측</h2></div>
+          <div className="flex items-end justify-between gap-4 border-b pb-3">
+            <h2 className="flex items-center gap-2 text-lg font-semibold"><Ship className="size-4" /> 선박과 pH 실측</h2>
+            {lot.containerId && <Link href={`/map?c=${lot.containerId}`} className="text-sm text-muted-foreground hover:text-foreground hover:underline">지도에서 보기</Link>}
+          </div>
           <div className="pt-4 space-y-4 text-sm">
             {lastShip ? (
               <div>

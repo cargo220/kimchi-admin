@@ -23,7 +23,7 @@ function Fact({ href, value, label, tone }: { href: string; value: number; label
 
 export default async function DashboardPage() {
   const now = requestTime();
-  const rows = await getLotRows();
+  const rows = await getLotRows(now);
   const active = rows.filter((r) => r.stage !== "done");
   const openAlerts = getAlerts().filter((a) => a.status === "open");
   // 센서는 라즈베리파이를 거쳐 들어오므로, 끊김은 센서를 뺀 장치 기준으로 셉니다.

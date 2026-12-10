@@ -1,10 +1,11 @@
-import { BellRing, BookOpen, Calculator, Container, Cpu, KeyRound, LayoutDashboard, MessageCircleQuestion, Package, ScanLine, UserPlus, Users } from "lucide-react";
+import { BellRing, BookOpen, Calculator, Container, Cpu, Earth, KeyRound, LayoutDashboard, MessageCircleQuestion, Package, ScanLine, UserPlus, Users } from "lucide-react";
 
 // 사이드바 메뉴와 머리글 이동 경로가 함께 쓰는 메뉴 목록
 export const NAV = [
   { group: "운영", items: [
     { href: "/", label: "대시보드", icon: LayoutDashboard },
     { href: "/containers", label: "컨테이너", icon: Container },
+    { href: "/map", label: "운송 지도", icon: Earth },
     { href: "/lots", label: "로트 관리", icon: Package },
     // 휴대폰 카메라로 쓰는 화면이라 휴대폰에서만 메뉴에 보여요 (PC에서는 컨테이너 화면의 「QR 라벨」로)
     { href: "/scan", label: "상자 스캔", icon: ScanLine, phoneOnly: true },

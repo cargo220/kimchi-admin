@@ -16,11 +16,12 @@ const HOUR = 3_600_000;
 
 export type Reading = { recordedAt: Date; tempC: number };
 
-type Window = { start: number; end: number; tempC: number; label: string; land?: boolean };
+export type Window = { start: number; end: number; tempC: number; label: string; land?: boolean };
 
 // 담금부터 소비까지 계획된 구간들 (시각 포함)
-export function plannedWindows(lot: Lot, segments: Segment[], delayDays = 0): Window[] {
-  const shipAt = (lot.shippedAt ?? lot.plannedShipAt).getTime();
+// 출하 기록이 없으면 아직 공장에 있다고 봅니다. 계획 출하일이 지났으면 출하가 지금부터 시작된다고 봅니다.
+export function plannedWindows(lot: Lot, segments: Segment[], delayDays = 0, now = Date.now()): Window[] {
+  const shipAt = lot.shippedAt ? lot.shippedAt.getTime() : Math.max(lot.plannedShipAt.getTime(), now);
   const windows: Window[] = [
     { start: lot.brinedAt.getTime(), end: shipAt, tempC: lot.factoryTempC, label: "공장 숙성" },
   ];
@@ -33,6 +34,27 @@ export function plannedWindows(lot: Lot, segments: Segment[], delayDays = 0): Wi
     t += days * DAY;
   }
   return windows;
+}
+
+// 지금 구간 번호: 출하 기록이 없으면 담근 뒤로는 공장 숙성(0번), 그 밖에는 지금이 든 구간. 없으면 -1 (담금 전·소비 완료)
+// 출하 시각을 지금으로 민 로트는 공장 칸이 지금 끝나므로, 구간 범위로만 판정하면 경계에서 다음 칸으로 넘어가 버려요.
+export function currentWindowIndex(lot: Pick<Lot, "shippedAt">, windows: Window[], now: number) {
+  if (!lot.shippedAt && now >= windows[0].start) return 0;
+  return windows.findIndex((w) => now >= w.start && now < w.end);
+}
+
+// 막대용: 구간마다 지난 정도(0~1)와 지금 구간인지. 지금 구간 번호를 따르므로 글자와 막대가 늘 같아요.
+export function windowProgress(windows: Window[], current: number, now: number) {
+  return windows.map((w, i) => {
+    if (current === -1) return { done: now >= w.end ? 1 : 0, here: false };
+    if (i !== current) return { done: i < current ? 1 : 0, here: false };
+    return { done: Math.min(1, Math.max(0, (now - w.start) / (w.end - w.start))), here: true };
+  });
+}
+
+// 주 구간 = 공장 숙성 다음의 첫 비육상 구간(해상이나 항공). 지연 일수가 더해지는 구간입니다.
+export function mainWindow(windows: Window[]): Window {
+  return windows.slice(1).find((w) => !w.land) ?? windows[1] ?? windows[0];
 }
 
 function plannedTempAt(windows: Window[], t: number) {
@@ -58,7 +80,7 @@ export function estimateLot(
   readings: Reading[],
   { delayDays = 0, now = Date.now() }: { delayDays?: number; now?: number } = {},
 ) {
-  const windows = plannedWindows(lot, segments, delayDays);
+  const windows = plannedWindows(lot, segments, delayDays, now);
   const consumeAt = windows[windows.length - 1].end;
   const until = Math.min(now, consumeAt);
   const hourly = hourlyAverages(readings);
@@ -84,7 +106,7 @@ export function estimateLot(
   const phAtConsume = phAfter(equivalentDays(remaining), phNow);
 
   const plan = reverseShipment({ targetPh: lot.targetPh, transport: segments, factoryTempC: lot.factoryTempC });
-  const current = windows.find((w) => now >= w.start && now < w.end);
+  const currentIndex = currentWindowIndex(lot, windows, now);
 
   return {
     phNow,
@@ -92,7 +114,8 @@ export function estimateLot(
     status: ripeness(phAtConsume),
     consumeAt: new Date(consumeAt),
     plannedShipPh: plan.shipPh,
-    currentLabel: now >= consumeAt ? "소비 완료" : current?.label ?? "담금 전",
+    currentLabel: now >= consumeAt ? "소비 완료" : windows[currentIndex]?.label ?? "담금 전",
+    currentIndex,
     delayDays,
     windows,
   };

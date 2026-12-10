@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Printer } from "lucide-react";
-import { getContainerViews } from "@/lib/queries";
+import { getContainerViews, getLotRows } from "@/lib/queries";
 import { liveSensorDevices, liveSnapshot } from "@/lib/sensors/live";
 import { fmtDate, MODE_LABEL, requestTime } from "@/lib/format";
 import { PageHeader, SectionHeader } from "@/components/status";
@@ -16,7 +16,7 @@ export const dynamic = "force-dynamic";
 // 컨테이너마다 칸 배치(위에서 본 모습), 운송 위치, 그 컨테이너에 단 실시간 센서
 export default async function ContainersPage() {
   const now = requestTime();
-  const views = await getContainerViews();
+  const views = await getContainerViews(await getLotRows(now));
 
   const sections = await Promise.all(
     views.map(async (v) => {
@@ -51,7 +51,12 @@ export default async function ContainersPage() {
                 first ? `지금 ${first.estimate.currentLabel}` : null,
                 first ? (first.shippedAt ? `소비 ${fmtDate(first.estimate.consumeAt)}` : `출하 ${fmtDate(first.plannedShipAt)} 예정`) : null,
               ].filter(Boolean).join(", ")}
-              action={<span className="text-sm text-muted-foreground tabular-nums">{filled} / {v.slots.length}칸</span>}
+              action={
+                <div className="flex items-baseline gap-4">
+                  <Link href={`/map?c=${v.id}`} className="text-sm text-muted-foreground hover:text-foreground hover:underline">지도에서 보기</Link>
+                  <span className="text-sm text-muted-foreground tabular-nums">{filled} / {v.slots.length}칸</span>
+                </div>
+              }
             />
             {first && <RouteTrack row={first} now={now} />}
             <ContainerGrid view={v} />

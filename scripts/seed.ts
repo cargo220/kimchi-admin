@@ -7,7 +7,9 @@ import {
   type Lot, type Segment,
 } from "../src/lib/db/schema";
 import { reverseShipment } from "../src/lib/ripening";
-import { DAY, plannedWindows } from "../src/lib/lot-estimate";
+import { DAY, mainWindow, plannedWindows } from "../src/lib/lot-estimate";
+import { routeGeo } from "../src/lib/route-geo";
+import { shipTrail } from "../src/lib/ship-trail";
 
 const HOUR = 3_600_000;
 const NOW = Date.now();
@@ -170,7 +172,7 @@ function seedData() {
     ]).run();
 
     // 온도 기록 (1시간마다, 센서 3개): 가장 먼저 담근 로트부터 지금까지
-    const windows = plannedWindows(first, route.segments, c.delayDays ?? 0);
+    const windows = plannedWindows(first, route.segments, c.delayDays ?? 0, NOW);
     const from = Math.min(...containerLots.map((l) => l.brinedAt.getTime()));
     const end = Math.min(NOW, windows[windows.length - 1].end);
     const excursionFrom = NOW - 26 * HOUR;
@@ -204,19 +206,15 @@ function seedData() {
       }
 
       // 선박 위치: 컨테이너를 실은 배 (1번 칸 로트에 기록, 지연은 컨테이너 전체에 적용)
-      if (route.mode === "sea" && windows[2].start <= NOW) {
-        const planned = windows[2].start + route.segments[1].days * DAY;
-        const eta = planned + (c.delayDays ?? 0) * DAY;
-        const trail = c.stage === "sea"
-          ? ["부산항 출항", "대한해협 통과", "북태평양 (하와이 북서쪽 약 1,800km)"]
-          : ["부산항 출항", "도착항 입항"];
-        trail.forEach((position, i) => {
-          db.insert(shipPositions).values({
-            lotId: first.id, vessel: `한빛 ${c.id}호`, position,
-            recordedAt: new Date(Math.min(NOW - HOUR, windows[2].start + (i / Math.max(1, trail.length - 1)) * (Math.min(NOW, planned) - windows[2].start))),
-            eta: new Date(i === trail.length - 1 ? eta : planned), plannedEta: new Date(planned),
-          }).run();
-        });
+      // 보고 글은 보고 시각에 일정상 배가 있을 노선 위 자리예요 (운송 지도와 같은 계산).
+      const main = mainWindow(windows);
+      const geo = routeGeo(route.id, route.name, route.mode);
+      if (route.mode === "sea" && geo && main.start <= NOW) {
+        const eta = main.end;
+        const planned = eta - (c.delayDays ?? 0) * DAY;
+        for (const row of shipTrail(geo, { seaStart: main.start, planned, eta, now: NOW, atSea: c.stage === "sea" })) {
+          db.insert(shipPositions).values({ lotId: first.id, vessel: `한빛 ${c.id}호`, ...row, plannedEta: new Date(planned) }).run();
+        }
       }
     }
   }

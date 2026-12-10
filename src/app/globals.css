@@ -103,6 +103,10 @@
   --over-solid: #c8b22e;
   --warn: var(--over);
   --warn-bg: var(--over-bg);
+  /* 운송 지도 지구본: 바다·땅·나라 경계 (three.js에 넘기므로 hex로) */
+  --globe-ocean: #cfdbe2;
+  --globe-land: #b6c5ce;
+  --globe-edge: #9fb0bb;
   --sidebar: #e3e9ec;
   --sidebar-foreground: #13222e;
   --sidebar-primary: #13222e;
@@ -148,6 +152,9 @@
   --over-solid: #d4be3c;
   --warn: var(--over);
   --warn-bg: var(--over-bg);
+  --globe-ocean: #13202a;
+  --globe-land: #22323d;
+  --globe-edge: #2e414e;
   --sidebar: #0b141b;
   --sidebar-foreground: #e4ecf0;
   --sidebar-primary: #e4ecf0;

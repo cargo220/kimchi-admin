@@ -9,6 +9,7 @@ import {
   CONTAINER_SLOTS, type Container, type Lot, type Route,
 } from "./db/schema";
 import { estimateLot, DAY } from "./lot-estimate";
+import { buildGlobePaths, buildMapContainers, latestTemp } from "./transport-map";
 
 export type LotRow = Lot & { route: Route; estimate: ReturnType<typeof estimateLot> };
 
@@ -78,7 +79,7 @@ export function compareLots(a: Pick<Lot, "containerId" | "slot" | "plannedShipAt
   return b.plannedShipAt.getTime() - a.plannedShipAt.getTime();
 }
 
-export async function getLotRows(): Promise<LotRow[]> {
+export async function getLotRows(now = Date.now()): Promise<LotRow[]> {
   const routeMap = new Map(getRoutes().map((r) => [r.id, r]));
   const { forLot } = await sensorReadings();
   return db
@@ -88,7 +89,7 @@ export async function getLotRows(): Promise<LotRow[]> {
     .sort(compareLots)
     .map((lot) => {
       const route = routeMap.get(lot.routeId)!;
-      const estimate = estimateLot(lot, route.segments, forLot(lot), { delayDays: delayDaysFor(lot) });
+      const estimate = estimateLot(lot, route.segments, forLot(lot), { delayDays: delayDaysFor(lot), now });
       return { ...lot, route, estimate };
     });
 }
@@ -112,12 +113,12 @@ export function getContainers() {
   return db.select().from(containers).all().sort((a, b) => a.id.localeCompare(b.id, "ko", { numeric: true }));
 }
 
-export async function getLotDetail(id: string) {
+export async function getLotDetail(id: string, now = Date.now()) {
   const lot = db.select().from(lots).where(eq(lots.id, id)).get();
   if (!lot) return null;
   const route = db.select().from(routes).where(eq(routes.id, lot.routeId)).get()!;
   const readings = (await sensorReadings()).forLot(lot);
-  const estimate = estimateLot(lot, route.segments, readings, { delayDays: delayDaysFor(lot) });
+  const estimate = estimateLot(lot, route.segments, readings, { delayDays: delayDaysFor(lot), now });
   return {
     lot,
     route,
@@ -167,4 +168,31 @@ export async function recentTemperatures(containerIds: string[], hours = 48) {
 
 export function findLot(id: string) {
   return db.select().from(lots).where(and(eq(lots.id, id))).get();
+}
+
+// 운송 지도용: 컨테이너마다 지금 자리·도착 예정·온도·최근 선박 보고·열린 알림, 그리고 지구본에 그릴 노선
+export async function getTransportMap(now: number) {
+  const rows = await getLotRows(now);
+  const views = await getContainerViews(rows);
+  const { byContainer } = await sensorReadings();
+  const reports = new Map<string, { vessel: string; position: string; recordedAt: Date }>();
+  const temps = new Map<string, { tempC: number; recordedAt: Date }>();
+  for (const v of views) {
+    // 같은 컨테이너 로트는 같은 배를 타므로, 어느 로트에 기록된 보고든 가장 최근 것을 씁니다.
+    const ids = rows.filter((r) => r.containerId === v.id).map((r) => r.id);
+    const last = ids.length
+      ? db.select().from(shipPositions).where(inArray(shipPositions.lotId, ids)).orderBy(desc(shipPositions.recordedAt)).limit(1).get()
+      : undefined;
+    if (last) reports.set(v.id, { vessel: last.vessel, position: last.position, recordedAt: last.recordedAt });
+    const temp = latestTemp(byContainer.get(v.id) ?? []);
+    if (temp) temps.set(v.id, temp);
+  }
+  const containerOf = new Map(rows.map((r) => [r.id, r.containerId]));
+  const openAlerts = new Map<string, number>();
+  for (const a of getAlerts()) {
+    const containerId = a.status === "open" ? containerOf.get(a.lotId) : null;
+    if (containerId) openAlerts.set(containerId, (openAlerts.get(containerId) ?? 0) + 1);
+  }
+  const containers = buildMapContainers({ views, reports, temps, openAlerts, now });
+  return { containers, paths: buildGlobePaths(getRoutes(), containers) };
 }
