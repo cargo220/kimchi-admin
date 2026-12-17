@@ -2,6 +2,13 @@
 
 센서 온도, RFID 스캔, 선박 위치를 모아 로트마다 소비 시점 pH를 계산하고,
 지연이나 온도 이탈이 생기면 출하를 앞당기거나 보류하는 관리자 사이트입니다.
+누구나 자기 PC를 서버로 삼아 열 수 있습니다. 사이트만 켜면 모의 데이터로 모든 화면을 써 볼 수 있고,
+라즈베리파이 온습도 센서와 인터넷 공개는 필요할 때 더합니다.
+
+```
+라즈베리파이 + DHT11 ──(Tailscale)──▶ 서버 PC: InfluxDB 8086 ◀── 사이트(Next.js) ──(Tailscale Funnel)──▶ 관리자 PC · 휴대폰
+   raspberrypi/                          scripts/influxdb.sh        npm run dev / scripts/public.sh
+```
 
 ## 실행 방법
 
@@ -10,7 +17,8 @@
 - Node.js 22 이상과 npm
   (`better-sqlite3`를 설치하면서 빌드하므로 Linux는 `build-essential`, `python3`가 있어야 합니다)
 - 선택: **AI 질문**을 쓰려면 Python 3.10 이상, 그리고 로컬 모델(Ollama `gemma4:26b`) 또는 Claude API 키
-- 선택: **실시간 센서**를 쓰려면 InfluxDB 1.x와 라즈베리파이 (아래 「실시간 센서」)
+- 선택: **실시간 센서**를 쓰려면 라즈베리파이와 DHT11 센서 (아래 「실시간 센서」, InfluxDB는 스크립트가 받아 줌)
+- 선택: **인터넷 공개**와 라즈베리파이 연결에는 [Tailscale](https://tailscale.com) (아래 「인터넷에 공개하기」)
 
 ### 1. 받아서 설치
 
@@ -100,18 +108,37 @@ ai_worker/.venv/bin/pip install -r ai_worker/requirements.txt
 숙성 상태 색은 브로모크레졸 그린 pH 지시약에서 가져왔습니다(덜 익음 파랑, 적숙 초록, 과숙 위험·주의 황록).
 바탕은 냉장실 같은 회청색, 글꼴은 IBM Plex Sans KR 하나입니다. 토큰은 `src/app/globals.css`에 있습니다.
 
-## 공개 서버 (Tailscale Funnel)
+## 인터넷에 공개하기 (Tailscale Funnel)
+
+서버 PC의 사이트를 `https://<기기 이름>.<tailnet 이름>.ts.net` 주소로 인터넷에 엽니다. 고정 IP나 공유기 포트 열기가 필요 없습니다.
+공개 주소는 이 PC의 Tailscale 이름이 자동으로 쓰이고, QR에도 이 주소가 들어갑니다 (다른 주소는 `.env.local`에 `PUBLIC_URL=`).
+
+처음 한 번:
+
+```bash
+curl -fsSL https://tailscale.com/install.sh | sh   # Tailscale 설치
+sudo tailscale up                                   # 로그인 (나온 링크를 브라우저로 열기)
+sudo tailscale set --operator=$USER                 # sudo 없이 공개 명령을 쓰게 함
+```
+
+Funnel을 처음 켤 때 Tailscale이 관리 화면 링크를 보여 주면, 그 링크에서 이 기기의 Funnel 사용을 허락합니다.
 
 `scripts/public.sh`가 운영용 서버 두 칸(a: `.next-a`·3100, b: `.next-b`·3101)을 번갈아 씁니다.
 새로 빌드하는 동안에도 공개 중인 칸은 그대로 돌아가고, 확인한 뒤 공개 주소만 새 칸으로 돌립니다.
 
 ```bash
-scripts/public.sh status     # 지금 공개 중인 칸
-scripts/public.sh build      # 쉬는 칸에 빌드하고 그 칸 서버를 켬 (공개 주소는 그대로)
-scripts/public.sh switch     # 공개 주소를 새 칸으로 돌림
+scripts/public.sh status     # 공개 주소, 지금 공개 중인 칸
+scripts/public.sh build      # 쉬는 칸에 빌드하고 그 칸 서버를 켬 (처음이면 칸 a, 공개 주소는 그대로)
+scripts/public.sh switch     # 공개 주소를 새 칸으로 돌림 (처음이면 이때 공개가 켜짐)
 scripts/public.sh rollback   # 이전 칸으로 되돌림
 scripts/public.sh start      # PC를 다시 켠 뒤 공개 중인 칸 서버만 켬
-tailscale funnel reset       # 공개를 아예 닫음
+scripts/public.sh stop       # 공개를 닫고 두 칸 서버를 끔 (다시 열 때는 build → switch)
+```
+
+PC를 켤 때마다 InfluxDB · 로컬 AI · 공개 사이트를 자동으로 켜려면 `crontab -e`에 한 줄을 넣습니다 (경로는 이 폴더 위치로).
+
+```
+@reboot sleep 15 && /home/<사용자>/kimchi-admin/scripts/autostart.sh
 ```
 
 ## 계산식 (발표자료)
@@ -138,42 +165,52 @@ tailscale funnel reset       # 공개를 아예 닫음
 
 8℃를 넘는 온도가 들어오면 온도 이탈 알림이 자동으로 생깁니다.
 
-## 실시간 센서 (팀원 라즈베리파이 → InfluxDB)
-
-팀원 파이프라인(`dht11` 폴더)은 이렇게 움직입니다.
+## 실시간 센서 (라즈베리파이 → InfluxDB → 사이트)
 
 ```
-DHT11 ×3 ─GPIO 4/17/27→ 라즈베리파이 ─5초마다→ CSV(~/dht11_sensor_test/logs/dht11_multi_log.csv)
-        ─influx_sync.py→ InfluxDB 1.x (dht11_db, measurement dht11_sensor) ─→ 이 사이트
+DHT11 ─GPIO 4→ 라즈베리파이 ─5초마다→ CSV(logs/dht11_multi_log.csv)
+      ─influx_sync.py(바뀔 때만)→ 서버 PC InfluxDB 1.x (dht11_db, measurement dht11_sensor) ─→ 이 사이트
+```
+
+사이트는 InfluxDB를 **직접 읽습니다**. 라즈베리파이 코드와 설치 방법은 [`raspberrypi/`](raspberrypi/README.md)에 있습니다.
+
+### 서버 PC 준비
+
+```bash
+scripts/influxdb.sh install   # InfluxDB 1.7.11 공식 파일을 influxdb/ 에 받음 (처음 한 번, 약 60MB)
+scripts/influxdb.sh start     # 이 PC 안(127.0.0.1:8086)에서만 켬. 데이터는 influxdb/data
+sudo tailscale serve --bg --tcp=8086 tcp://127.0.0.1:8086   # 같은 Tailscale 계정의 라즈베리파이만 들어오게 함
+```
+
+InfluxDB는 비밀번호 없이 쓰므로 8086을 인터넷 전체에 열지 않습니다. 라즈베리파이를 서버 PC와 같은 Tailscale 계정에 넣고
+(`sudo tailscale up`), 라즈베리파이 `settings.env`의 `INFLUX_HOST`에 서버 PC의 Tailscale 주소(`tailscale ip -4`)를 적습니다.
+
+그다음 `.env.local`에 아래 값을 넣고 사이트를 다시 켭니다.
+
+```bash
+SENSOR_SOURCE=influx                 # 지우거나 주석이면 모의 데이터만 씀
+INFLUX_URL=http://127.0.0.1:8086
+INFLUX_DB=dht11_db
+# INFLUX_USER= / INFLUX_PASSWORD=    # InfluxDB에 인증을 켰을 때
 ```
 
 **바뀔 때만 보냄**: 측정과 CSV 기록은 5초마다 그대로 하고, `influx_sync.py`가 센서마다 마지막으로 보낸 값과 비교해
 온도 ±0.5℃(변환값 또는 실측값) · 습도 ±3% 이상 바뀌었거나, 상태가 바뀌었거나(끊김 · 다시 연결), 마지막 전송 뒤 60초가
 지났을 때(생존 신호)만 InfluxDB에 보냅니다. 한 번씩 나는 `read_error`는 보내지 않습니다.
-기준은 `--min-temp`, `--min-hum`, `--heartbeat`로 바꾸고, `--all`이면 예전처럼 모든 줄을 보냅니다.
+기준은 라즈베리파이 `settings.env`의 `MIN_TEMP`, `MIN_HUM`, `HEARTBEAT`로 바꿉니다.
 그래서 사이트는 값 개수가 아니라 **시간 기준으로 평균**하고(값은 다음 값까지, 최대 5분 유지),
 새 기록이 **90초** 넘게 없을 때 「응답 없음」으로 표시합니다.
 
-사이트는 InfluxDB를 **직접 읽습니다** (팀원 Flask 서버 `influx_server.py`는 없어도 됨).
-
-**켜는 법**: `.env.local`에서 아래 값을 맞추고 서버를 다시 시작합니다.
-
-```bash
-SENSOR_SOURCE=influx                 # 지우거나 주석이면 지금처럼 모의 데이터만 씀
-INFLUX_URL=http://<서버PC IP>:8086
-INFLUX_DB=dht11_db
-# INFLUX_USER= / INFLUX_PASSWORD=    # InfluxDB에 인증을 켰을 때
-```
-
 **센서 ↔ 로트 연결**: 장치 목록(`devices.external_id`)에 InfluxDB의 `sensor_id`를 적은 센서가 실시간 센서입니다.
 컨테이너마다 라즈베리파이 1대 + 온습도 센서 1개(GPIO 4 = 7번 핀)입니다 (`npm run db:seed`가 아래처럼 연결).
+라즈베리파이 `settings.env`의 `SENSORS`에 이 이름을 적습니다.
 
-| 컨테이너 | 라즈베리파이 (Tailscale 이름) | sensor_id |
-|---|---|---|
-| 1 | picat | `dht11_01` |
-| 2 | picat2 | `dht11_02` |
+| 컨테이너 | 라즈베리파이 (예시 이름) | sensor_id | `settings.env` |
+|---|---|---|---|
+| 1 | picat | `dht11_01` | `SENSORS=dht11_01:4` |
+| 2 | picat2 | `dht11_02` | `SENSORS=dht11_02:4` |
 
-한쪽만 실시간으로 쓰려면 `.env.local`에 `LIVE_SENSOR_CONTAINERS=1`처럼 적습니다. picat2의 수집기(`dht11_multi_csv_logger.py`)는 sensor_id를 `dht11_02`로 바꿔 둬야 picat과 섞이지 않습니다.
+한쪽만 실시간으로 쓰려면 `.env.local`에 `LIVE_SENSOR_CONTAINERS=1`처럼 적습니다.
 
 **온도는 실측값을 씁니다.** 라즈베리파이 전송기(`influx_sync.py --room`)는 실내 온도를 운송 구간 온도로 바꾼 값을 `temperature_c`에, 실제로 잰 값을 `raw_temperature_c`에 함께 보냅니다. 사이트는 `raw_temperature_c`를 먼저 읽고, 없으면(`--room` 없이 보낸 경우) `temperature_c`를 씁니다. 바꾼 값(시나리오 온도)을 쓰려면 `.env.local`에 `SENSOR_TEMP=scenario`를 적습니다.
 
@@ -189,10 +226,8 @@ INFLUX_DB=dht11_db
 관련 파일: `src/lib/sensors/` (influx.ts 질의, live.ts 연결, collector.ts 수집기), `src/instrumentation.ts`,
 `src/app/api/sensors/live/route.ts`, `src/components/live-sensors.tsx`
 
-**시험한 내용 (2026-11-23)**: 실제 InfluxDB 1.7.11과 팀원 코드(`dht11_temp.py` → `influx_sync.py`)를 그대로 돌려 확인했습니다.
-사이트 값이 팀원 Flask `/api/sensors/latest`와 같게 나오는지, 온도 이탈·장치 알림이 자동으로 생기는지,
-InfluxDB를 껐다 켜도 사이트가 계속 동작하고 다시 붙는지 확인했습니다.
-팀원 `influx_sync.py`는 InfluxDB가 끊기면 오류로 꺼지고 다시 켜야 하며, 다시 켜면 CSV를 처음부터 읽어 빈 구간을 채웁니다.
+**시험한 내용**: 실제 라즈베리파이 4 두 대(DHT11)와 InfluxDB 1.7.11로, 값이 바뀔 때만 1분 간격으로 올라오는지,
+사이트 값 · 온도 이탈 · 장치 알림이 맞게 나오는지, InfluxDB를 껐다 켜도 사이트가 계속 동작하고 밀린 기록이 다시 들어오는지 확인했습니다.
 
 ## 데이터베이스
 
