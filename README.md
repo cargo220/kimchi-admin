@@ -3,16 +3,81 @@
 센서 온도, RFID 스캔, 선박 위치를 모아 로트마다 소비 시점 pH를 계산하고,
 지연이나 온도 이탈이 생기면 출하를 앞당기거나 보류하는 관리자 사이트입니다.
 
-## 실행
+## 실행 방법
+
+### 준비물
+
+- Node.js 22 이상과 npm
+  (`better-sqlite3`를 설치하면서 빌드하므로 Linux는 `build-essential`, `python3`가 있어야 합니다)
+- 선택: **AI 질문**을 쓰려면 Python 3.10 이상, 그리고 로컬 모델(Ollama `gemma4:26b`) 또는 Claude API 키
+- 선택: **실시간 센서**를 쓰려면 InfluxDB 1.x와 라즈베리파이 (아래 「실시간 센서」)
+
+### 1. 받아서 설치
 
 ```bash
+git clone https://github.com/cargo220/kimchi-admin.git
+cd kimchi-admin
 npm install
-npm run db:reset   # 데이터베이스를 새로 만들고 첫 관리자 계정 + 모의 데이터를 넣음
-npm run dev        # http://localhost:3000
 ```
 
+### 2. `.env.local` 만들기
+
+프로젝트 폴더에 `.env.local` 파일을 만들고 아래 값을 채웁니다. 이 파일은 git에 올라가지 않습니다.
+
+```bash
+BETTER_AUTH_SECRET=<긴 임의 문자열>      # 로그인 · API 키 암호화에 씀. openssl rand -base64 32 로 만들기
+BETTER_AUTH_URL=http://localhost:3000    # 사이트 주소 (QR에 들어가는 주소도 이 값)
+ADMIN_USERNAME=<첫 관리자 아이디>        # 영문 소문자 · 숫자 · _ · . 로 3~30자
+ADMIN_PASSWORD=<첫 관리자 비밀번호>      # 4자 이상. 인터넷에 공개할 서버라면 길고 복잡하게
+ADMIN_NAME=관리자                         # 화면에 보이는 이름 (선택)
+DEVICE_API_KEY=<긴 임의 문자열>          # 장치가 /api/ingest로 데이터를 보낼 때 쓰는 키
+```
+
+실시간 센서를 켤 때 넣는 값(`SENSOR_SOURCE`, `INFLUX_URL` 등)은 아래 「실시간 센서」에 있습니다.
+
+### 3. 데이터베이스 만들기
+
+```bash
+npm run db:reset   # data/kimchi.db를 새로 만들고 첫 관리자 계정 + 모의 데이터를 넣음
+```
+
+### 4. 켜기
+
+```bash
+npm run dev        # 개발 서버: http://localhost:3000
+```
+
+운영용으로 켤 때는 빌드한 뒤 켭니다.
+
+```bash
+npm run build
+npm start -- -p 3000
+```
+
+인터넷에 공개하는 방법은 아래 「공개 서버」에 있습니다.
+
+### 5. 시험
+
+```bash
+npm test           # 계산 · 지도 단위 시험
+npm run lint
+```
+
+### 선택: AI 질문
+
+```bash
+python3 -m venv ai_worker/.venv
+ai_worker/.venv/bin/pip install -r ai_worker/requirements.txt
+```
+
+- 로컬 모델: 서버 PC에 [Ollama](https://ollama.com)를 설치하고 `ollama pull gemma4:26b`
+- Claude: 로그인 뒤 **AI 설정** 화면에서 API 키를 넣습니다. 키는 `BETTER_AUTH_SECRET`으로 암호화해 데이터베이스에 저장합니다.
+- 어느 모델로 답할지도 **AI 설정** 화면에서 고릅니다.
+
+### 계정
+
 - 로그인은 아이디로 합니다. 첫 관리자 계정은 `.env.local`의 `ADMIN_USERNAME`, `ADMIN_PASSWORD`입니다.
-  (`.env.local`은 git에 올라가지 않습니다. 값을 고친 뒤 `npm run db:admin`을 실행하면 데이터는 그대로 두고 계정만 맞춥니다)
+  값을 고친 뒤 `npm run db:admin`을 실행하면 데이터는 그대로 두고 계정만 맞춥니다.
 - 사이트에서는 아무나 가입할 수 없습니다. 계정은 관리자가 **계정 관리** 화면이나
   `npm run db:account -- <아이디> <비밀번호> [이름] [user|admin]`으로 만듭니다.
 - 역할은 관리자(admin)와 사용자(user) 두 가지입니다. 사용자는 계정 관리만 빼고 모든 화면을 씁니다.
