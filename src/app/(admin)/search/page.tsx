@@ -1,9 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { like } from "drizzle-orm";
-import { db } from "@/lib/db/client";
-import { rfidScans } from "@/lib/db/schema";
 import { getContainers, getLotRows } from "@/lib/queries";
 import { fmtPh, MODE_LABEL, STAGE_LABEL } from "@/lib/format";
 import { PageHeader, RipenessBadge } from "@/components/status";
@@ -11,7 +8,7 @@ import { PageHeader, RipenessBadge } from "@/components/status";
 export const metadata: Metadata = { title: "검색" };
 export const dynamic = "force-dynamic";
 
-// 검색: 로트 번호(2-3), 컨테이너 번호(2, 컨테이너 2), 목적지, 상자 태그로 찾습니다.
+// 검색: 로트 번호(2-3), 컨테이너 번호(2, 컨테이너 2), 목적지로 찾습니다.
 // 로트나 컨테이너가 정확히 하나로 정해지면 그 화면으로 바로 갑니다.
 export default async function SearchPage({ searchParams }: PageProps<"/search">) {
   const raw = (await searchParams).q;
@@ -26,11 +23,8 @@ export default async function SearchPage({ searchParams }: PageProps<"/search">)
   }
 
   const needle = q.toLowerCase();
-  const tagLots = q
-    ? new Set(db.select({ lotId: rfidScans.lotId }).from(rfidScans).where(like(rfidScans.tagId, `%${q}%`)).all().map((r) => r.lotId))
-    : new Set<string>();
   const found = q
-    ? rows.filter((r) => r.id.toLowerCase().includes(needle) || r.route.name.toLowerCase().includes(needle) || tagLots.has(r.id))
+    ? rows.filter((r) => r.id.toLowerCase().includes(needle) || r.route.name.toLowerCase().includes(needle))
     : [];
 
   return (

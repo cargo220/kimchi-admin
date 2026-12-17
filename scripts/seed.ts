@@ -130,19 +130,9 @@ function seedData() {
   }
   db.insert(routes).values(ROUTES).run();
 
-  const READERS = [
-    { id: "RD-01", name: "공장 출하 게이트 리더", location: "공장 출하장", point: "출하" as const },
-    { id: "RD-02", name: "부산항 선적 게이트 리더", location: "부산항", point: "선적" as const },
-    { id: "RD-03", name: "도착항 하역 게이트 리더", location: "도착항", point: "하역" as const },
-    { id: "RD-04", name: "현지 창고 입고 리더", location: "현지 창고", point: "입고" as const },
-  ];
-  db.insert(devices).values([
-    ...READERS.map((r) => ({ id: r.id, name: r.name, kind: "rfid-reader" as const, location: r.location, lastSeenAt: new Date(NOW - (2 + rand() * 6) * 60_000) })),
-    { id: "PC-01", name: "공장 스캔 PC", kind: "scan-pc", location: "공장 출하장", lastSeenAt: new Date(NOW - 60_000) },
-    { id: "PC-02", name: "부산항 스캔 PC", kind: "scan-pc", location: "부산항", lastSeenAt: new Date(NOW - 4 * 60_000) },
-    { id: "PC-03", name: "현지 창고 스캔 PC", kind: "scan-pc", location: "현지 창고", lastSeenAt: new Date(NOW - 50 * 60_000) },
-    { id: "SR-01", name: "선박 수신 프로그램", kind: "ship-receiver", location: "본사 서버", lastSeenAt: new Date(NOW - 3 * 60_000) },
-  ]).run();
+  // RFID 리더 · 스캔 PC · 선박 수신 장치는 쓰지 않아서 만들지 않습니다 (장치는 컨테이너의 라즈베리파이 · 센서만).
+  // 예전 시드와 같은 모의 데이터가 나오도록, 그 장치들에 쓰던 난수만 같은 순서로 뽑아 둡니다.
+  for (let i = 0; i < 4; i++) rand();
 
   for (const c of CONTAINERS) {
     const route = ROUTES.find((r) => r.id === c.routeId)!;
@@ -197,17 +187,8 @@ function seedData() {
 
     if (c.shipped) {
       for (const lot of containerLots) {
-        // 상자 스캔: 지나간 지점마다 한 번씩 (RFID·QR은 나중에 정함)
-        const tag = `TAG-${lot.id}`;
-        const points = [
-          { point: "출하" as const, at: windows[1].start, reader: "RD-01" },
-          { point: "선적" as const, at: windows[2].start, reader: "RD-02" },
-          { point: "하역" as const, at: windows[3].start, reader: "RD-03" },
-          { point: "입고" as const, at: windows[4].start, reader: "RD-04" },
-        ];
-        db.insert(rfidScans).values(
-          points.filter((p) => p.at <= NOW).map((p) => ({ tagId: tag, lotId: lot.id, readerId: p.reader, point: p.point, scannedAt: new Date(p.at + rand() * 40 * 60_000) })),
-        ).run();
+        // 상자 스캔(RFID) 기록은 만들지 않습니다. 예전 시드와 같은 값이 나오도록 그때 쓰던 난수만 뽑아 둡니다.
+        for (const at of [windows[1].start, windows[2].start, windows[3].start, windows[4].start]) if (at <= NOW) rand();
         const plan = reverseShipment({ targetPh: lot.targetPh, transport: route.segments, factoryTempC: lot.factoryTempC });
         db.insert(phSamples).values({ lotId: lot.id, measuredAt: new Date(shipAt - 2 * HOUR), ph: +(plan.shipPh + jitter(0.05)).toFixed(2), kind: "출하 전" }).run();
       }
@@ -234,7 +215,7 @@ function seedData() {
   ]).run();
 
   const count = (t: string) => (sqlite.prepare(`select count(*) n from ${t}`).get() as { n: number }).n;
-  console.log(`컨테이너 ${count("containers")}개, 로트 ${count("lots")}개, 장치 ${count("devices")}개, 온도 기록 ${count("temperature_readings")}건, RFID ${count("rfid_scans")}건, 알림 ${count("alerts")}건`);
+  console.log(`컨테이너 ${count("containers")}개, 로트 ${count("lots")}개, 장치 ${count("devices")}개, 온도 기록 ${count("temperature_readings")}건, 알림 ${count("alerts")}건`);
 }
 
 setupAdmin()

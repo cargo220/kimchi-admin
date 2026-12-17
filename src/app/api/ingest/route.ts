@@ -67,6 +67,10 @@ export async function POST(req: NextRequest) {
 
   const lot = db.select().from(lots).where(eq(lots.id, data.lotId)).get();
   if (!lot) return NextResponse.json({ error: "로트를 찾을 수 없어요." }, { status: 404 });
+  // RFID는 지금 쓰지 않아 리더 · 스캔 PC 장치를 만들어 두지 않았어요. 쓰려면 장치 목록에 먼저 등록합니다.
+  const readers = db.select({ id: devices.id }).from(devices).where(inArray(devices.id, [data.readerId, data.scanPcId])).all().map((d) => d.id);
+  const missing = [data.readerId, data.scanPcId].filter((id) => !readers.includes(id));
+  if (missing.length) return NextResponse.json({ error: `등록되지 않은 장치: ${missing.join(", ")}` }, { status: 400 });
   db.insert(rfidScans).values({ tagId: data.tagId, lotId: data.lotId, readerId: data.readerId, point: data.point, scannedAt: data.scannedAt }).run();
   db.update(lots).set({ stage: NEXT_STAGE[data.point], ...(data.point === "출하" ? { shippedAt: data.scannedAt } : {}) }).where(eq(lots.id, data.lotId)).run();
   db.update(devices).set({ lastSeenAt: now }).where(inArray(devices.id, [data.readerId, data.scanPcId])).run();
