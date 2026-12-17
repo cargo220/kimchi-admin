@@ -94,7 +94,14 @@ INFLUX_DB=dht11_db
 ```
 
 **센서 ↔ 로트 연결**: 장치 목록(`devices.external_id`)에 InfluxDB의 `sensor_id`를 적은 센서가 실시간 센서입니다.
-모의 데이터에서는 `L-2611-07`의 센서 3개가 `dht11_01~03`에 연결돼 있습니다 (`LIVE_SENSOR_LOT`으로 바꿀 수 있음).
+컨테이너마다 라즈베리파이 1대 + 온습도 센서 1개(GPIO 4 = 7번 핀)입니다 (`npm run db:seed`가 아래처럼 연결).
+
+| 컨테이너 | 라즈베리파이 (Tailscale 이름) | sensor_id |
+|---|---|---|
+| 1 | picat | `dht11_01` |
+| 2 | picat2 | `dht11_02` |
+
+한쪽만 실시간으로 쓰려면 `.env.local`에 `LIVE_SENSOR_CONTAINERS=1`처럼 적습니다. picat2의 수집기(`dht11_multi_csv_logger.py`)는 sensor_id를 `dht11_02`로 바꿔 둬야 picat과 섞이지 않습니다.
 
 **켜면 바뀌는 것**
 

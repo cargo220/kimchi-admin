@@ -65,7 +65,7 @@ export function parseSelected(param: string | string[] | undefined, ids: string[
   return value && ids.includes(value) ? value : null;
 }
 
-// 가장 최근 값으로부터 1시간 안의 값들 평균 (센서 3개)
+// 가장 최근 값으로부터 1시간 안의 값들 평균 (컨테이너 센서)
 export function latestTemp(readings: TempReading[]): TempReading | null {
   if (!readings.length) return null;
   const last = readings.reduce((a, b) => (b.recordedAt.getTime() > a.recordedAt.getTime() ? b : a));
