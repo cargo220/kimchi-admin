@@ -103,6 +103,8 @@ INFLUX_DB=dht11_db
 
 한쪽만 실시간으로 쓰려면 `.env.local`에 `LIVE_SENSOR_CONTAINERS=1`처럼 적습니다. picat2의 수집기(`dht11_multi_csv_logger.py`)는 sensor_id를 `dht11_02`로 바꿔 둬야 picat과 섞이지 않습니다.
 
+**온도는 실측값을 씁니다.** 라즈베리파이 전송기(`influx_sync.py --room`)는 실내 온도를 운송 구간 온도로 바꾼 값을 `temperature_c`에, 실제로 잰 값을 `raw_temperature_c`에 함께 보냅니다. 사이트는 `raw_temperature_c`를 먼저 읽고, 없으면(`--room` 없이 보낸 경우) `temperature_c`를 씁니다. 바꾼 값(시나리오 온도)을 쓰려면 `.env.local`에 `SENSOR_TEMP=scenario`를 적습니다.
+
 **켜면 바뀌는 것**
 
 | 어디 | 무엇 |

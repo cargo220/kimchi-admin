@@ -3,12 +3,18 @@
 // 팀원 파이프라인: 라즈베리파이 → CSV → influx_sync.py → InfluxDB
 //   measurement "dht11_sensor"
 //   tags   sensor_id, gpio_bcm, physical_pin, status
-//   fields temperature_c, humidity_pct, is_valid(1/0), error
+//   fields temperature_c, raw_temperature_c, humidity_pct, is_valid(1/0), error
+//
+// 온도는 실측값(raw_temperature_c)을 씁니다. 라즈베리파이가 --room으로 보내면 temperature_c는
+// 운송 구간 온도로 바꾼 값이고 실측은 raw_temperature_c에 따로 있습니다. --room 없이 보내면
+// raw_temperature_c가 없고 temperature_c가 곧 실측이라 그 값을 씁니다.
+// 바꾼 값(시나리오 온도)을 쓰려면 .env.local에 SENSOR_TEMP=scenario
 //
 // InfluxDB 1.x의 HTTP API(/query, InfluxQL)를 fetch로 바로 부르므로 따로 설치할 라이브러리가 없습니다.
 // 이 파일은 서버 화면과 서버 수집기(instrumentation) 양쪽에서 씁니다.
 
 export const influxEnabled = () => process.env.SENSOR_SOURCE === "influx";
+const useRawTemp = () => process.env.SENSOR_TEMP !== "scenario";
 
 function config() {
   return {
@@ -88,7 +94,7 @@ export async function latestBySensor(ids: string[]): Promise<Map<string, SensorL
   const m = `"${config().measurement}"`;
   const [last, valid] = await query([
     `SELECT "is_valid", "error", "status", "gpio_bcm", "physical_pin" FROM ${m} WHERE ${where} AND time > now() - 30d GROUP BY "sensor_id" ORDER BY time DESC LIMIT 1`,
-    `SELECT "temperature_c", "humidity_pct" FROM ${m} WHERE ${where} AND "is_valid" = 1 AND time > now() - 30d GROUP BY "sensor_id" ORDER BY time DESC LIMIT 1`,
+    `SELECT "temperature_c", "raw_temperature_c", "humidity_pct" FROM ${m} WHERE ${where} AND "is_valid" = 1 AND time > now() - 30d GROUP BY "sensor_id" ORDER BY time DESC LIMIT 1`,
   ]);
   for (const r of rowsOf(last)) {
     const id = String(r.sensor_id);
@@ -101,7 +107,7 @@ export async function latestBySensor(ids: string[]): Promise<Map<string, SensorL
     const id = String(r.sensor_id);
     const cur = out.get(id);
     if (!cur) continue;
-    cur.tempC = num(r.temperature_c);
+    cur.tempC = (useRawTemp() ? num(r.raw_temperature_c) : null) ?? num(r.temperature_c);
     cur.humidity = num(r.humidity_pct);
     cur.measuredAt = num(r.time);
   }
@@ -115,11 +121,11 @@ export async function bucketsBySensor(ids: string[], { since, every }: { since: 
   const where = sensorFilter(ids);
   if (!where) return [];
   const [res] = await query([
-    `SELECT mean("temperature_c") AS "t", mean("humidity_pct") AS "h" FROM "${config().measurement}" WHERE ${where} AND "is_valid" = 1 AND time >= ${Math.floor(since)}ms GROUP BY time(${every}), "sensor_id" fill(none)`,
+    `SELECT mean("raw_temperature_c") AS "r", mean("temperature_c") AS "t", mean("humidity_pct") AS "h" FROM "${config().measurement}" WHERE ${where} AND "is_valid" = 1 AND time >= ${Math.floor(since)}ms GROUP BY time(${every}), "sensor_id" fill(none)`,
   ]);
   return rowsOf(res).flatMap((r) => {
     const t = num(r.time);
-    const tempC = num(r.t);
+    const tempC = (useRawTemp() ? num(r.r) : null) ?? num(r.t);
     return t !== null && tempC !== null ? [{ sensorId: String(r.sensor_id), t, tempC, humidity: num(r.h) }] : [];
   });
 }
