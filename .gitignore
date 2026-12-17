@@ -46,3 +46,13 @@ data/
 # AI 질문 파이썬 환경 (키는 ai_worker/.env, 위의 .env* 규칙으로 제외)
 /ai_worker/.venv/
 __pycache__/
+
+# 서버 PC: 센서 데이터베이스(scripts/influxdb.sh), 자동 시작 기록
+/influxdb/
+/autostart.log
+/ollama.log
+
+# 라즈베리파이 폴더: 각자 설정 · 측정 기록 · 가상환경
+/raspberrypi/settings.env
+/raspberrypi/logs/
+/raspberrypi/.venv/

@@ -1,0 +1,7 @@
+# 라즈베리파이 가상환경에 설치:  .venv/bin/pip install -r requirements.txt
+# 시험한 버전: Adafruit-Blinka 10.1.0, adafruit-circuitpython-dht 4.0.12, gpiod 2.6.0, influxdb 5.3.2, requests 2.32.3
+adafruit-circuitpython-dht>=4.0
+Adafruit-Blinka>=10.0
+gpiod>=2.2.2,<3
+influxdb>=5.3
+requests>=2.28
