@@ -5,7 +5,7 @@ import { db } from "./db/client";
 import { liveHourlyReadings } from "./sensors/live";
 import { influxEnabled } from "./sensors/influx";
 import {
-  alerts, containers, devices, lots, phSamples, rfidScans, routes, shipPositions, temperatureReadings,
+  alerts, containers, devices, lots, phSamples, routes, shipPositions, temperatureReadings,
   CONTAINER_SLOTS, type Container, type Lot, type Route,
 } from "./db/schema";
 import { estimateLot, DAY } from "./lot-estimate";
@@ -124,7 +124,6 @@ export async function getLotDetail(id: string, now = Date.now()) {
     route,
     estimate,
     readings,
-    scans: db.select().from(rfidScans).where(eq(rfidScans.lotId, id)).orderBy(asc(rfidScans.scannedAt)).all(),
     ship: db.select().from(shipPositions).where(eq(shipPositions.lotId, id)).orderBy(asc(shipPositions.recordedAt)).all(),
     samples: db.select().from(phSamples).where(eq(phSamples.lotId, id)).orderBy(asc(phSamples.measuredAt)).all(),
     alerts: db.select().from(alerts).where(eq(alerts.lotId, id)).orderBy(desc(alerts.createdAt)).all(),

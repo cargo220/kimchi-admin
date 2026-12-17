@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, Radio, Ship, FlaskConical } from "lucide-react";
+import { ArrowLeft, Ship, FlaskConical } from "lucide-react";
 import { getContainerViews, getLotDetail, sensorReadings } from "@/lib/queries";
 import { liveSensorDevices, liveSnapshot } from "@/lib/sensors/live";
 import { LiveSensors } from "@/components/live-sensors";
@@ -27,7 +27,7 @@ export default async function LotDetailPage({ params }: PageProps<"/lots/[id]">)
   const now = requestTime();
   const detail = await getLotDetail(decodeURIComponent(id), now);
   if (!detail) notFound();
-  const { lot, route, estimate, readings, scans, ship, samples, alerts, devices } = detail;
+  const { lot, route, estimate, readings, ship, samples, alerts, devices } = detail;
   const progress = windowProgress(estimate.windows, estimate.currentIndex, now);
   const brined = lot.brinedAt.getTime();
   const { source } = await sensorReadings();
@@ -175,25 +175,7 @@ export default async function LotDetailPage({ params }: PageProps<"/lots/[id]">)
         </section>
       </div>
 
-      <div className="grid gap-10 lg:grid-cols-[1fr_1fr_1.1fr]">
-        <section>
-          <div className="border-b pb-3"><h2 className="flex items-center gap-2 text-lg font-semibold"><Radio className="size-4" /> RFID 스캔 기록</h2></div>
-          <div className="pt-4">
-            {scans.length === 0 && <p className="text-sm text-muted-foreground">아직 출하 전이라 스캔 기록이 없어요.</p>}
-            <ol className="space-y-3">
-              {scans.map((s) => (
-                <li key={s.id} className="flex gap-3">
-                  <span className="mt-1.5 size-2 shrink-0 rounded-full bg-foreground/70" />
-                  <span className="text-sm">
-                    <span className="font-medium">{s.point}</span> <span className="ml-2 tabular-nums">{fmtDateTime(s.scannedAt)}</span>
-                    <span className="block text-xs text-muted-foreground">{s.readerId}, 태그 {s.tagId}</span>
-                  </span>
-                </li>
-              ))}
-            </ol>
-          </div>
-        </section>
-
+      <div className="grid gap-10 lg:grid-cols-[1fr_1.1fr]">
         <section>
           <div className="flex items-end justify-between gap-4 border-b pb-3">
             <h2 className="flex items-center gap-2 text-lg font-semibold"><Ship className="size-4" /> 선박과 pH 실측</h2>
