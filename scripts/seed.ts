@@ -114,8 +114,15 @@ const SLOT_VARIATION = [
   { brineShiftDays: 0.5, factoryTempC: 5.5 },
 ];
 
-// 실제 라즈베리파이 센서(InfluxDB, dht11_01~03)를 붙일 컨테이너. 바꾸려면 .env.local에 LIVE_SENSOR_CONTAINER=2
-const LIVE_SENSOR_CONTAINER = process.env.LIVE_SENSOR_CONTAINER ?? "1";
+// 컨테이너마다 라즈베리파이 1대 + 온습도 센서 1개 (GPIO 4 = 7번 핀). 센서는 InfluxDB의 sensor_id로 연결합니다.
+//   컨테이너 1 ← picat  (dht11_01)
+//   컨테이너 2 ← picat2 (dht11_02)
+// 한쪽만 실시간으로 쓰려면 .env.local에 LIVE_SENSOR_CONTAINERS=1 처럼 적습니다 (쉼표로 여러 개).
+const LIVE_SENSORS: Record<string, { gateway: string; ids: string[] }> = {
+  "1": { gateway: "picat", ids: ["dht11_01"] },
+  "2": { gateway: "picat2", ids: ["dht11_02"] },
+};
+const LIVE_SENSOR_CONTAINERS = (process.env.LIVE_SENSOR_CONTAINERS ?? "1,2").split(",").map((s) => s.trim()).filter(Boolean);
 
 function seedData() {
   for (const t of [questions, alerts, phSamples, shipPositions, rfidScans, temperatureReadings, devices, lots, containers, routes]) {
@@ -156,22 +163,22 @@ function seedData() {
     db.insert(lots).values(containerLots).run();
     const first = containerLots[0];
 
-    // 컨테이너마다 라즈베리파이 1대 + 센서 3개. 알림은 1번 칸 로트에 붙고, 온도는 컨테이너 로트 전체에 씁니다.
-    const live = c.id === LIVE_SENSOR_CONTAINER;
+    // 컨테이너마다 라즈베리파이 1대 + 센서 1개. 알림은 1번 칸 로트에 붙고, 온도는 컨테이너 로트 전체에 씁니다.
+    const live = LIVE_SENSOR_CONTAINERS.includes(c.id) ? LIVE_SENSORS[c.id] : undefined;
     const location = c.stage === "factory" ? `공장 숙성고 (컨테이너 ${c.id})` : `냉장 컨테이너 ${c.id}`;
-    const sensors = [1, 2, 3].map((i) => `TS-${c.id}-${i}`);
+    const sensors = [`TS-${c.id}-1`];
     const lastSeen = new Date(NOW - (1 + rand() * 4) * 60_000);
     db.insert(devices).values([
-      { id: `RPi-${c.id}`, name: `라즈베리파이 ${c.id}`, kind: "gateway", location, lotId: first.id, containerId: c.id, lastSeenAt: lastSeen },
+      { id: `RPi-${c.id}`, name: `라즈베리파이 ${c.id}${live ? ` (${live.gateway})` : ""}`, kind: "gateway", location, lotId: first.id, containerId: c.id, lastSeenAt: lastSeen },
       ...sensors.map((id, i) => ({
         id, name: `컨테이너 ${c.id} ${live ? "온습도" : "온도"} 센서 ${i + 1}`, kind: "sensor" as const, location,
         lotId: first.id, containerId: c.id, lastSeenAt: lastSeen,
-        // 실시간 센서는 팀원 수집기의 sensor_id(dht11_01~03)와 연결
-        externalId: live ? `dht11_0${i + 1}` : null,
+        // 실시간 센서는 그 라즈베리파이 수집기의 sensor_id와 연결
+        externalId: live?.ids[i] ?? null,
       })),
     ]).run();
 
-    // 온도 기록 (1시간마다, 센서 3개): 가장 먼저 담근 로트부터 지금까지
+    // 온도 기록 (1시간마다, 컨테이너 센서): 가장 먼저 담근 로트부터 지금까지
     const windows = plannedWindows(first, route.segments, c.delayDays ?? 0, NOW);
     const from = Math.min(...containerLots.map((l) => l.brinedAt.getTime()));
     const end = Math.min(NOW, windows[windows.length - 1].end);

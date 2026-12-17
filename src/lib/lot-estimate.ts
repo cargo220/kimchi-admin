@@ -1,5 +1,5 @@
 // 로트 한 개의 현재 pH와 소비 시점 pH를 추정합니다.
-// - 지금까지: 실제 온도 기록(센서 3개 평균, 1시간 단위). 기록이 빈 시간은 계획 온도로 채움
+// - 지금까지: 실제 온도 기록(컨테이너 센서 평균, 1시간 단위). 기록이 빈 시간은 계획 온도로 채움
 // - 앞으로: 남은 운송 구간의 계획 온도 + 선박 지연 일수
 import type { Lot, Segment } from "./db/schema";
 import {
@@ -61,7 +61,7 @@ function plannedTempAt(windows: Window[], t: number) {
   return (windows.find((w) => t >= w.start && t < w.end) ?? windows[windows.length - 1]).tempC;
 }
 
-// 시간별 평균 온도 (센서 3개 → 1개 값)
+// 시간별 평균 온도 (컨테이너 센서들 → 1개 값)
 export function hourlyAverages(readings: Reading[]) {
   const buckets = new Map<number, { sum: number; n: number }>();
   for (const r of readings) {
