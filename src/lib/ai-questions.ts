@@ -8,8 +8,8 @@ import { desc, eq } from "drizzle-orm";
 import { db } from "./db/client";
 import { DB_FILE } from "./db/connection";
 import { questions, type Question } from "./db/schema";
-import { getAlerts, getLotRows, type LotRow } from "./queries";
-import { fmtDate, fmtDateTime, fmtPh, ALERT_KIND_LABEL, LOT_STATUS_LABEL, MODE_LABEL, RIPENESS_LABEL } from "./format";
+import { getAlerts, getDevices, getLotRows, sensorReadings, type LotRow } from "./queries";
+import { fmtAgo, fmtDate, fmtDateTime, fmtPh, ALERT_KIND_LABEL, DECISION_LABEL, DEVICE_KIND_LABEL, LOT_STATUS_LABEL, MODE_LABEL, RIPENESS_LABEL, SENSOR_STATUS } from "./format";
 import { RIPE_RANGE } from "./ripening";
 import { aiOptions, apiKeyInfo, readApiKey, type AiEngine } from "./settings";
 
@@ -134,10 +134,62 @@ function salesOrderLines(rows: LotRow[]) {
     });
 }
 
-// 함께 보낼 데이터. 로트를 고르면 그 로트와 같은 컨테이너, 안 고르면 진행 중 로트 전체 요약
+
+// 최근 온도 요약: 센서 기록(저장분 + InfluxDB 1시간 평균)에서 최근 48시간만 추립니다.
+function tempSummaryLines(
+  readings: { recordedAt: Date; tempC: number; humidity: number | null }[],
+  label: string,
+) {
+  const since = Date.now() - 48 * 3_600_000;
+  const recent = readings.filter((r) => r.recordedAt.getTime() >= since);
+  if (!recent.length) return [`- ${label}: 최근 48시간 온도 기록 없음`];
+  let sum = 0;
+  let min = Infinity;
+  let max = -Infinity;
+  let over = 0;
+  for (const r of recent) {
+    sum += r.tempC;
+    if (r.tempC < min) min = r.tempC;
+    if (r.tempC > max) max = r.tempC;
+    if (r.tempC > 8) over++;
+  }
+  const avg = sum / recent.length;
+  const last = recent[recent.length - 1];
+  const hum = last.humidity != null ? `, 습도 ${Math.round(last.humidity)}%` : "";
+  return [
+    `- ${label}: 최근 48시간 ${recent.length}건, 평균 ${avg.toFixed(1)}℃, 최저 ${min.toFixed(1)}℃, 최고 ${max.toFixed(1)}℃${over ? `, 8℃ 초과 ${over}건` : ""}, 마지막 ${fmtDateTime(last.recordedAt)} ${last.tempC.toFixed(1)}℃${hum}`,
+  ];
+}
+
+function deviceLines(containerIds: (string | null)[]) {
+  const wanted = new Set(containerIds.filter(Boolean));
+  const list = getDevices().filter((d) => d.containerId && wanted.has(d.containerId));
+  if (!list.length) return ["- 없음"];
+  return list.map((d) => {
+    const status = d.sensorStatus ? `, 센서 상태 ${SENSOR_STATUS[d.sensorStatus]?.label ?? d.sensorStatus}` : "";
+    const seen = d.lastSeenAt ? `, 마지막 신호 ${fmtAgo(d.lastSeenAt)}` : ", 신호 기록 없음";
+    return `- ${d.name} (${DEVICE_KIND_LABEL[d.kind]}, 컨테이너 ${d.containerId})${status}${seen}`;
+  });
+}
+
+function resolvedAlertLines(alerts: ReturnType<typeof getAlerts>, lotIds?: Set<string>) {
+  const since = Date.now() - 7 * 86_400_000;
+  const list = alerts
+    .filter((a) => a.status === "resolved" && a.createdAt.getTime() >= since && (!lotIds || lotIds.has(a.lotId)))
+    .slice(0, 10);
+  if (!list.length) return ["- 없음"];
+  return list.map(
+    (a) => `- [${ALERT_KIND_LABEL[a.kind]}] 로트 ${a.lotId}: ${a.message}${a.decision ? ` (처리: ${DECISION_LABEL[a.decision]})` : ""}`,
+  );
+}
+
+// 함께 보낼 데이터. 로트를 고르면 그 로트와 같은 컨테이너, 안 고르면 진행 중 로트 전체 요약.
+// 여기에 최근 48시간 온도 요약, 장치 상태, 최근 7일 처리된 알림을 더해 AI가 센서 상황을 볼 수 있게 합니다.
 export async function buildQuestionContext(lotId?: string | null) {
   const rows = (await getLotRows()).filter((r) => r.stage !== "done");
-  const openAlerts = getAlerts().filter((a) => a.status === "open");
+  const alerts = getAlerts();
+  const openAlerts = alerts.filter((a) => a.status === "open");
+  const readings = await sensorReadings();
   const head = [`기준 시각: ${fmtDateTime(Date.now())} (한국 시간)`, `적숙 pH 범위: ${RIPE_RANGE.min}~${RIPE_RANGE.max}`];
   const alertLine = (a: (typeof openAlerts)[number]) => `- [${ALERT_KIND_LABEL[a.kind]}] 로트 ${a.lotId}: ${a.message}`;
 
@@ -154,11 +206,21 @@ export async function buildQuestionContext(lotId?: string | null) {
         ? ["", `같은 컨테이너 판매 순서 (사이트가 계산, 소비 때 pH가 낮은 로트부터, 이 로트는 ${group.length}개 중 ${group.indexOf(lot) + 1}번째): ${group.map((m) => `${phTag(m)}${m.id === lot.id ? " (이 로트)" : ""}`).join(" → ")}`]
         : []),
       "",
+      "최근 온도 (센서 기록 요약):",
+      ...tempSummaryLines(readings.forLot(lot), lot.containerId ? `컨테이너 ${lot.containerId}` : `로트 ${lot.id}`),
+      "",
+      "장치 상태:",
+      ...deviceLines([lot.containerId]),
+      "",
       "처리하지 않은 알림:",
       ...(related.length ? related.map(alertLine) : ["- 없음"]),
+      "",
+      "최근 7일 처리된 알림:",
+      ...resolvedAlertLines(alerts, new Set(group.map((m) => m.id))),
     ].join("\n");
   }
 
+  const containerIds = [...new Set(rows.map((r) => r.containerId).filter(Boolean))] as string[];
   return [
     ...head,
     "",
@@ -168,8 +230,19 @@ export async function buildQuestionContext(lotId?: string | null) {
     "판매 순서 (사이트가 계산: 소비 예정일이 빠른 컨테이너부터, 같은 컨테이너 안에서는 소비 때 pH가 낮은 로트부터. 표시가 없는 로트는 적숙 예정):",
     ...salesOrderLines(rows),
     "",
+    "최근 온도 (컨테이너별 센서 기록 요약):",
+    ...(containerIds.length
+      ? containerIds.flatMap((cid) => tempSummaryLines(readings.byContainer.get(cid) ?? [], `컨테이너 ${cid}`))
+      : ["- 없음"]),
+    "",
+    "장치 상태:",
+    ...deviceLines(containerIds),
+    "",
     "처리하지 않은 알림:",
     ...(openAlerts.length ? openAlerts.map(alertLine) : ["- 없음"]),
+    "",
+    "최근 7일 처리된 알림:",
+    ...resolvedAlertLines(alerts),
   ].join("\n");
 }
 
